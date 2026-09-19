@@ -15,8 +15,14 @@ import JadwalList   from './pages/Jadwal/JadwalList';
 import AbsensiInput from './pages/Absensi/AbsensiInput';
 import RaporList    from './pages/Rapor/RaporList';
 
+// E-Learning
+import ElearningPage from './pages/Elearning/ElearningPage';
+
 // Profile
 import ProfilePage from './pages/Profile/ProfilePage';
+
+// Jurusan
+import JurusanList from './pages/Jurusan/JurusanList';
 
 // Mata Pelajaran
 import MataPelajaranList from './pages/MataPelajaran/MataPelajaranList';
@@ -51,7 +57,7 @@ function App() {
             <Route path="/" element={<LandingPage />} />
             <Route path="/login" element={<Login />} />
 
-            <Route
+<Route
               element={
                 <PrivateRoute>
                   <MainLayout />
@@ -64,6 +70,7 @@ function App() {
               <Route path="siswa"        element={<SiswaList />} />
               <Route path="guru"         element={<GuruList />} />
               <Route path="kelas"        element={<KelasList />} />
+              <Route path="jurusan"      element={<JurusanList />} />
               <Route path="mapel"        element={<MataPelajaranList />} />
               <Route path="tahun-ajaran" element={<TahunAjaranList />} />
               <Route path="jadwal"       element={<JadwalList />} />
@@ -73,12 +80,13 @@ function App() {
               <Route path="rapor"        element={<RaporList />} />
               <Route path="analytics"    element={<DashboardAnalytics />} />
               <Route path="laporan"      element={<LaporanList />} />
+              <Route path="elearning"    element={<ElearningPage />} />
               <Route path="orang-tua"    element={<DashboardOrangTua />} />
               <Route path="orang-tua-list" element={<OrangTuaList />} />
               <Route path="nilai-anak"   element={<NilaiAnak />} />
               <Route path="jadwal-anak"  element={<JadwalAnak />} />
               <Route path="rapor-anak"   element={<RaporAnak />} />
-              
+
               {/* Wali Kelas Routes */}
               <Route path="wali-kelas/monitoring" element={<MonitoringKelas />} />
             </Route>

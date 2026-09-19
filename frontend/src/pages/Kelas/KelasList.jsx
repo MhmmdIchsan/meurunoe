@@ -1,8 +1,9 @@
 import { useState, useEffect } from 'react';
+import { useAuth, extractRole } from '../../context/AuthContext';
 import { kelasService } from '../../services/kelasService';
 import { guruService } from '../../services/guruService';
 import { jurusanService } from "../../services/jurusanService";
-import { tahunAjaranService } from "../../services/tahunajaranService";
+import { tahunAjaranService } from "../../services/tahunAjaranService";
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
 import Alert from '../../components/Common/Alert';
@@ -20,6 +21,9 @@ const namaArray = (res) =>
   Array.isArray(res) ? res : (res?.data || res?.kelas || res?.rows || []);
 
 const KelasList = () => {
+  const { user } = useAuth();
+  const role = extractRole(user);
+  const isAdmin = role === 'admin';
   const [kelas, setKelas] = useState([]);
   const [guru, setGuru] = useState([]);
   const [jurusanList, setJurusanList] = useState([]);
@@ -43,7 +47,7 @@ const KelasList = () => {
     fetchData();
   }, []);
 
-  const fetchData = async () => {
+const fetchData = async () => {
     try {
       const [kelasRes, guruRes, jurusanRes, taRes] = await Promise.all([
         kelasService.getAll(),
@@ -159,19 +163,21 @@ const KelasList = () => {
   }
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+<div className="space-y-6 animate-in fade-in duration-300">
       <PageHeader
         icon="🏫"
         iconBg="from-indigo-600 to-violet-500 shadow-indigo-600/20"
         title="Data Kelas"
         subtitle={`Kelola struktur kelas, jurusan, dan wali kelas • ${kelas.length} kelas aktif`}
       >
-        <button
-          onClick={handleAdd}
-          className="px-5 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 hover:from-indigo-500 hover:to-violet-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
-        >
-          ➕ Tambah Kelas
-        </button>
+        {isAdmin && (
+          <button
+            onClick={handleAdd}
+            className="px-5 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-violet-500 hover:from-indigo-500 hover:to-violet-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+          >
+            ➕ Tambah Kelas
+          </button>
+        )}
       </PageHeader>
 
       {/* Stat Cards */}
@@ -253,20 +259,22 @@ const KelasList = () => {
                   </div>
                 </div>
 
-                <div className="flex gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
-                  <button
-                    onClick={() => handleEdit(item)}
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
-                  >
-                    ✏️ Edit
-                  </button>
-                  <button
-                    onClick={() => setDeleteTarget(item)}
-                    className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-white font-bold text-sm shadow-md shadow-rose-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
-                  >
-                    🗑️ Hapus
-                  </button>
-                </div>
+                {isAdmin && (
+                  <div className="flex gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
+                    <button
+                      onClick={() => handleEdit(item)}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+                    >
+                      ✏️ Edit
+                    </button>
+                    <button
+                      onClick={() => setDeleteTarget(item)}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-white font-bold text-sm shadow-md shadow-rose-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+                    >
+                      🗑️ Hapus
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })

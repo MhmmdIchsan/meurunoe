@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { guruService } from '../../services/guruService';
+import { userService } from '../../services/userService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
 import Alert from '../../components/Common/Alert';
@@ -12,6 +13,7 @@ const EMPTY_CREATE = {
   nip: '', nama: '', jenis_kelamin: 'L',
   alamat: '', telepon: '',
   email: '', password: '',
+  user_id: '', // '' = buat user baru
 };
 const EMPTY_EDIT = {
   nip: '', nama: '', jenis_kelamin: 'L',
@@ -35,6 +37,8 @@ const initials = (nama) =>
     .map(w => w[0].toUpperCase())
     .join('') || '?';
 
+const ROLE_GURU_ID = 3;
+
 export default function GuruList() {
   const [guru, setGuru]           = useState([]);
   const [loading, setLoading]     = useState(true);
@@ -45,9 +49,10 @@ export default function GuruList() {
   const [form, setForm]           = useState(EMPTY_CREATE);
   const [success, setSuccess]     = useState('');
   const [errMsg, setErrMsg]       = useState('');
-  const [search, setSearch]       = useState('');
+const [search, setSearch]       = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting]   = useState(false);
+  const [availableUsers, setAvailableUsers] = useState([]);
 
   useEffect(() => { fetchGuru(); }, []);
 
@@ -64,9 +69,17 @@ export default function GuruList() {
     }
   }
 
-  function openAdd() {
+  async function openAdd() {
     setEditMode(false); setSelected(null);
     setForm(EMPTY_CREATE); setErrMsg(''); setSuccess('');
+    // Fetch users dengan role guru yang belum punya data guru
+    try {
+      const res = await userService.getAll({ role_id: ROLE_GURU_ID, limit: 200 });
+      const users = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+      // Filter: hanya user yang belum jadi guru
+      const guruUserIds = new Set(guru.map(g => g.user_id));
+      setAvailableUsers(users.filter(u => !guruUserIds.has(u.id)));
+    } catch { setAvailableUsers([]); }
     setShowModal(true);
   }
 
@@ -115,15 +128,22 @@ export default function GuruList() {
         await guruService.update(selected.id, payload);
         setSuccess('Data guru berhasil diperbarui');
       } else {
+        // POST /guru — buat user baru ATAU pakai user yang sudah ada
         const payload = {
-          email:         form.email,
-          password:      form.password,
           nama:          form.nama,
           nip:           form.nip || undefined,
           jenis_kelamin: form.jenis_kelamin || undefined,
           alamat:        form.alamat || undefined,
           telepon:       form.telepon || undefined,
         };
+        if (form.user_id) {
+          // Pakai user yang sudah ada
+          payload.user_id = Number(form.user_id);
+        } else {
+          // Buat user baru
+          payload.email = form.email;
+          payload.password = form.password;
+        }
         await guruService.create(payload);
         setSuccess('Data guru berhasil ditambahkan');
       }
@@ -314,18 +334,49 @@ export default function GuruList() {
               <p className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-3">
                 🔐 Akun Login Guru
               </p>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email * <span className="font-normal normal-case text-slate-400">(harus unik)</span></label>
-                  <input type="email" name="email" value={form.email} onChange={ch}
-                    className="input-field" required placeholder="guru@sekolah.sch.id" />
+{/* Toggle: pakai user yang sudah ada */}
+              {availableUsers.length > 0 && (
+                <div className="mb-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!form.user_id}
+                      onChange={e => setForm(p => ({ ...p, user_id: e.target.checked ? (availableUsers[0]?.id || '') : '' }))}
+                      className="rounded"
+                    />
+                    <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">Gunakan user yang sudah ada (dari Manajemen User)</span>
+                  </label>
+                  {form.user_id && (
+                    <select
+                      name="user_id"
+                      value={form.user_id}
+                      onChange={ch}
+                      className="input-field mt-2"
+                    >
+                      <option value="">-- Pilih User --</option>
+                      {availableUsers.map(u => (
+                        <option key={u.id} value={u.id}>{u.nama} — {u.email}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password * <span className="font-normal normal-case text-slate-400">(min. 8)</span></label>
-                  <input type="password" name="password" value={form.password} onChange={ch}
-                    className="input-field" required minLength={8} placeholder="Min. 8 karakter" />
+              )}
+
+              {/* Form email/password hanya jika tidak pakai user yang sudah ada */}
+              {!form.user_id && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email * <span className="font-normal normal-case text-slate-400">(harus unik)</span></label>
+                    <input type="email" name="email" value={form.email} onChange={ch}
+                      className="input-field" required={!form.user_id} placeholder="guru@sekolah.sch.id" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password * (min. 8)</label>
+                    <input type="password" name="password" value={form.password} onChange={ch}
+                      className="input-field" required={!form.user_id} minLength={8} placeholder="Min. 8 karakter" />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 

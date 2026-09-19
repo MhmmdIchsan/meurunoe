@@ -10,6 +10,7 @@ import ConfirmDialog from '../../components/Common/ConfirmDialog';
 import StatCard from '../../components/Common/StatCard';
 
 const EMPTY = { nama: '', email: '', password: '', role_id: '', is_active: true };
+const PAGE_SIZE = 10;
 
 export default function UserList() {
   const [users, setUsers]         = useState([]);
@@ -22,23 +23,35 @@ export default function UserList() {
   const [form, setForm]           = useState(EMPTY);
   const [success, setSuccess]     = useState('');
   const [errMsg, setErrMsg]       = useState('');
-  const [deleteTarget, setDeleteTarget] = useState(null);
+const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting]   = useState(false);
+  const [page, setPage]           = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal]         = useState(0);
   const [search, setSearch]       = useState('');
 
-  useEffect(() => { fetchAll(); }, []);
+  useEffect(() => { fetchAll(); }, [page]);
 
   async function fetchAll() {
     setLoading(true);
     try {
       const [rolesRes, usersRes] = await Promise.all([
         api.get('/roles'),
-        userService.getAll(),
+        userService.getAll({ page, limit: PAGE_SIZE, search: search || undefined }),
       ]);
       const rawRoles = rolesRes.data?.data || [];
       const rawUsers = usersRes.data;
       setRoles(Array.isArray(rawRoles) ? rawRoles : []);
       setUsers(Array.isArray(rawUsers) ? rawUsers : (rawUsers?.data || []));
+
+      // Simpan info pagination
+      if (usersRes.pagination) {
+        setTotalPages(usersRes.pagination.total_pages || 1);
+        setTotal(usersRes.pagination.total || 0);
+      } else {
+        setTotalPages(1);
+        setTotal(users.length);
+      }
     } catch (e) {
       setErrMsg('Gagal memuat data: ' + (e.response?.data?.message || e.message));
     } finally {
@@ -189,12 +202,12 @@ export default function UserList() {
   );
 
   return (
-    <div className="space-y-6 animate-in fade-in duration-300">
+<div className="space-y-6 animate-in fade-in duration-300">
       <PageHeader
         icon="👥"
         iconBg="from-indigo-600 to-purple-600 shadow-indigo-600/20"
         title="Manajemen User"
-        subtitle="Kelola akun administrator, kepala sekolah, guru, dan peran lainnya."
+        subtitle={`Kelola akun administrator, kepala sekolah, guru, dan peran lainnya • ${total} user terdaftar`}
       >
         <button
           onClick={openAdd}
@@ -206,7 +219,7 @@ export default function UserList() {
 
       {/* Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <StatCard label="Total User" value={users.length} sub="Akun terdaftar" color="indigo" icon="👥" />
+        <StatCard label="Total User" value={users.length} sub={`${total} terdaftar di database`} color="indigo" icon="👥" />
         <StatCard label="User Aktif" value={activeCount} sub={`${users.length ? Math.round(activeCount / users.length * 100) : 0}% dari total`} color="emerald" icon="✅" />
         <StatCard label="User Nonaktif" value={inactiveCount} sub="Akun dinonaktifkan" color="rose" icon="⛔" />
         <StatCard label="Jenis Peran" value={distinctRoles} sub="Role digunakan" color="purple" icon="🛡️" />
@@ -325,6 +338,44 @@ export default function UserList() {
             </tbody>
           </table>
         </div>
+
+        {/* Pagination */}
+        {totalPages > 1 && (
+          <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-6 py-4 border-t border-slate-100 dark:border-slate-800/60 bg-slate-50/60 dark:bg-slate-950/40">
+            <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">
+              Halaman {page} dari {totalPages} ({total} user)
+            </span>
+            <div className="flex gap-1.5">
+              <button
+                onClick={() => setPage(p => Math.max(1, p - 1))}
+                disabled={page <= 1}
+                className="px-3 py-1.5 text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                ← Sebelumnya
+              </button>
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
+                <button
+                  key={p}
+                  onClick={() => setPage(p)}
+                  className={`w-9 h-9 text-sm font-bold rounded-xl border transition-colors ${
+                    p === page
+                      ? 'bg-gradient-to-r from-indigo-600 to-indigo-500 text-white border-transparent shadow-md shadow-indigo-600/20'
+                      : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800'
+                  }`}
+                >
+                  {p}
+                </button>
+              ))}
+              <button
+                onClick={() => setPage(p => Math.min(totalPages, p + 1))}
+                disabled={page >= totalPages}
+                className="px-3 py-1.5 text-sm font-bold rounded-xl border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+              >
+                Selanjutnya →
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <Modal isOpen={showModal} onClose={() => setShowModal(false)} title={editMode ? 'Edit User' : 'Tambah User Baru'}>

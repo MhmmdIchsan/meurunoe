@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { siswaService } from '../../services/siswaService';
+import { userService } from '../../services/userService';
 import { kelasService } from '../../services/kelasService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
@@ -12,7 +13,7 @@ import ConfirmDialog from '../../components/Common/ConfirmDialog';
 const EMPTY_CREATE = {
   nisn: '', nis: '', nama: '', jenis_kelamin: 'L',
   tanggal_lahir: '', alamat: '', kelas_id: '',
-  email: '', password: '',
+  email: '', password: '', user_id: '',
 };
 const EMPTY_EDIT = {
   nisn: '', nis: '', nama: '', jenis_kelamin: 'L',
@@ -37,6 +38,8 @@ const initials = (nama) =>
     .map(w => w[0].toUpperCase())
     .join('') || '?';
 
+const ROLE_SISWA_ID = 5;
+
 export default function SiswaList() {
   const [siswa, setSiswa]         = useState([]);
   const [kelas, setKelas]         = useState([]);
@@ -50,8 +53,9 @@ export default function SiswaList() {
   const [errMsg, setErrMsg]       = useState('');
   const [search, setSearch]       = useState('');
   const [filterKelas, setFilterKelas] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState(null);
+const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting]   = useState(false);
+  const [availableUsers, setAvailableUsers] = useState([]);
 
   useEffect(() => { fetchData(); }, []);
 
@@ -73,9 +77,15 @@ export default function SiswaList() {
     }
   }
 
-  function openAdd() {
+  async function openAdd() {
     setEditMode(false); setSelected(null);
     setForm(EMPTY_CREATE); setErrMsg(''); setSuccess('');
+    try {
+      const res = await userService.getAll({ role_id: ROLE_SISWA_ID, limit: 200 });
+      const users = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+      const siswaUserIds = new Set(siswa.map(s => s.user_id));
+      setAvailableUsers(users.filter(u => !siswaUserIds.has(u.id)));
+    } catch { setAvailableUsers([]); }
     setShowModal(true);
   }
 
@@ -132,9 +142,8 @@ export default function SiswaList() {
         await siswaService.update(selected.id, payload);
         setSuccess('Data siswa berhasil diperbarui');
       } else {
+        // POST /siswa — buat user baru ATAU pakai user yang sudah ada
         const payload = {
-          email:         form.email,
-          password:      form.password,
           nisn:          form.nisn,
           nis:           form.nis || undefined,
           nama:          form.nama,
@@ -143,6 +152,12 @@ export default function SiswaList() {
           alamat:        form.alamat || undefined,
           kelas_id:      form.kelas_id ? Number(form.kelas_id) : undefined,
         };
+        if (form.user_id) {
+          payload.user_id = Number(form.user_id);
+        } else {
+          payload.email = form.email;
+          payload.password = form.password;
+        }
         await siswaService.create(payload);
         setSuccess('Data siswa berhasil ditambahkan');
       }
@@ -244,7 +259,7 @@ export default function SiswaList() {
         <select value={filterKelas} onChange={e => setFilterKelas(e.target.value)} className="input-field md:w-56">
           <option value="">Semua Kelas</option>
           {kelas.map(k => (
-            <option key={k.id} value={k.id}>{k.nama || k.nama_kelas}</option>
+<option key={k.id} value={k.id}>{k.nama || k.nama_kelas}</option>
           ))}
         </select>
         {(search || filterKelas) && (
@@ -280,7 +295,7 @@ export default function SiswaList() {
                   message={search || filterKelas ? 'Coba ubah kata kunci atau filter kelas' : 'Klik "Tambah Siswa" untuk menambahkan data pertama'}
                 />
               ) : filtered.map(item => (
-                <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+<tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
                   <td className="px-6 py-4">
                     <div className="flex items-center gap-3">
                       <div className={`w-10 h-10 shrink-0 rounded-full bg-gradient-to-br ${avatarColor(item.id)} text-white text-sm font-black flex items-center justify-center shadow-md`}>
@@ -348,18 +363,43 @@ export default function SiswaList() {
               <p className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-3">
                 🔐 Akun Login Siswa
               </p>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email * <span className="font-normal normal-case text-slate-400">(harus unik)</span></label>
-                  <input type="email" name="email" value={form.email} onChange={ch}
-                    className="input-field" required placeholder="siswa@sekolah.sch.id" />
+{/* Toggle: pakai user yang sudah ada */}
+              {availableUsers.length > 0 && (
+                <div className="mb-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!form.user_id}
+                      onChange={e => setForm(p => ({ ...p, user_id: e.target.checked ? (availableUsers[0]?.id || '') : '' }))}
+                      className="rounded"
+                    />
+                    <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">Gunakan user yang sudah ada (dari Manajemen User)</span>
+                  </label>
+                  {form.user_id && (
+                    <select name="user_id" value={form.user_id} onChange={ch} className="input-field mt-2">
+                      <option value="">-- Pilih User --</option>
+                      {availableUsers.map(u => (
+                        <option key={u.id} value={u.id}>{u.nama} — {u.email}</option>
+                      ))}
+                    </select>
+                  )}
                 </div>
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password * <span className="font-normal normal-case text-slate-400">(min. 8)</span></label>
-                  <input type="password" name="password" value={form.password} onChange={ch}
-                    className="input-field" required minLength={8} placeholder="Min. 8 karakter" />
+              )}
+
+              {!form.user_id && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email * <span className="font-normal normal-case text-slate-400">(harus unik)</span></label>
+                    <input type="email" name="email" value={form.email} onChange={ch}
+                      className="input-field" required={!form.user_id} placeholder="siswa@sekolah.sch.id" />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password * (min. 8)</label>
+                    <input type="password" name="password" value={form.password} onChange={ch}
+                      className="input-field" required={!form.user_id} minLength={8} placeholder="Min. 8 karakter" />
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -410,7 +450,7 @@ export default function SiswaList() {
               <select name="kelas_id" value={form.kelas_id} onChange={ch} className="input-field">
                 <option value="">-- Pilih Kelas --</option>
                 {kelas.map(k => (
-                  <option key={k.id} value={k.id}>{k.nama || k.nama_kelas}</option>
+<option key={k.id} value={k.id}>{k.nama || k.nama_kelas}</option>
                 ))}
               </select>
             </div>

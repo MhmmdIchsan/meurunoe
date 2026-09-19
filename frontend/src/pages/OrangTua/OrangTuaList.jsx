@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { orangTuaService } from '../../services/orangTuaService';
+import { userService } from '../../services/userService';
 import { siswaService } from '../../services/siswaService';
 import api from '../../utils/api';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
@@ -13,9 +14,11 @@ import ConfirmDialog from '../../components/Common/ConfirmDialog';
 const EMPTY_FORM = {
   nama: '',
   email: '',
+  password: '',
   telepon: '',
   alamat: '',
   pekerjaan: '',
+  user_id: '',
 };
 
 const AVATAR_COLORS = [
@@ -37,6 +40,8 @@ const initials = (nama) =>
 
 const HUBUNGAN_LABEL = { wali: 'Wali', ayah: 'Ayah', ibu: 'Ibu' };
 
+const ROLE_ORTU_ID = 6;
+
 export default function OrangTuaList() {
   const [orangTuaList, setOrangTuaList] = useState([]);
   const [siswaList, setSiswaList] = useState([]);
@@ -50,8 +55,9 @@ export default function OrangTuaList() {
   const [success, setSuccess] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [search, setSearch] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState(null);
+const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [availableUsers, setAvailableUsers] = useState([]);
 
   // Assign siswa state
   const [selectedSiswaIds, setSelectedSiswaIds] = useState([]);
@@ -83,12 +89,18 @@ export default function OrangTuaList() {
     }
   }
 
-  function openAdd() {
+  async function openAdd() {
     setEditMode(false);
     setSelected(null);
     setForm(EMPTY_FORM);
     setErrMsg('');
     setSuccess('');
+    try {
+      const res = await userService.getAll({ role_id: ROLE_ORTU_ID, limit: 200 });
+      const users = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+      const ortuUserIds = new Set(orangTuaList.map(o => o.user_id));
+      setAvailableUsers(users.filter(u => !ortuUserIds.has(u.id)));
+    } catch { setAvailableUsers([]); }
     setShowModal(true);
   }
 
@@ -162,9 +174,16 @@ export default function OrangTuaList() {
         await orangTuaService.update(selected.id, payload);
         setSuccess('Orang tua berhasil diperbarui');
       } else {
-        payload.password = 'password123';
+        if (form.user_id) {
+          payload.user_id = Number(form.user_id);
+        } else {
+          payload.password = form.password || 'password123';
+          payload.email = form.email;
+        }
         await orangTuaService.create(payload);
-        setSuccess('Orang tua berhasil ditambahkan. Password default: password123');
+        setSuccess(form.user_id
+          ? 'Orang tua berhasil ditambahkan'
+          : 'Orang tua berhasil ditambahkan. Password default: password123');
       }
 
       setShowModal(false);
@@ -402,24 +421,72 @@ export default function OrangTuaList() {
               className="input-field" required />
           </div>
 
+          {/* Akun Login — hanya saat CREATE */}
+          {!editMode && (
+            <div className="p-4 bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-slate-200 dark:border-slate-800">
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-3">
+                🔐 Akun Login Orang Tua
+              </p>
+
+              {availableUsers.length > 0 && (
+                <div className="mb-3">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={!!form.user_id}
+                      onChange={e => setForm(p => ({ ...p, user_id: e.target.checked ? (availableUsers[0]?.id || '') : '' }))}
+                      className="rounded"
+                    />
+                    <span className="text-sm font-semibold text-slate-600 dark:text-slate-300">Gunakan user yang sudah ada (dari Manajemen User)</span>
+                  </label>
+                  {form.user_id && (
+                    <select name="user_id" value={form.user_id} onChange={ch} className="input-field mt-2">
+                      <option value="">-- Pilih User --</option>
+                      {availableUsers.map(u => (
+                        <option key={u.id} value={u.id}>{u.nama} — {u.email}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              )}
+
+              {!form.user_id && (
+                <div className="grid grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email *</label>
+                    <input type="email" name="email" value={form.email} onChange={ch}
+                      className="input-field" required={!form.user_id} />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password</label>
+                    <input type="text" name="password" value={form.password} onChange={ch}
+                      className="input-field" placeholder="Default: password123" />
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Email — hanya tampil di edit mode (create sudah di section akun) */}
+          {editMode && (
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email</label>
+              <input type="email" name="email" value={form.email} onChange={ch} className="input-field" />
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email *</label>
-              <input type="email" name="email" value={form.email} onChange={ch}
-                className="input-field" required />
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Telepon</label>
+              <input type="tel" name="telepon" value={form.telepon} onChange={ch}
+                className="input-field" />
             </div>
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Telepon *</label>
-              <input type="tel" name="telepon" value={form.telepon} onChange={ch}
-                className="input-field" required />
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pekerjaan</label>
+              <input type="text" name="pekerjaan" value={form.pekerjaan} onChange={ch}
+                className="input-field" />
             </div>
-          </div>
-
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pekerjaan</label>
-            <input type="text" name="pekerjaan" value={form.pekerjaan} onChange={ch}
-              className="input-field" />
           </div>
 
           <div>
@@ -432,6 +499,8 @@ export default function OrangTuaList() {
             <strong>ℹ️ Info:</strong>{' '}
             {editMode ? (
               <span>Setelah update, Anda bisa assign siswa di tabel → klik tombol "X anak"</span>
+            ) : form.user_id ? (
+              <span>Data orang tua akan ditautkan ke user yang dipilih. Setelah simpan, assign siswa melalui kolom Anak.</span>
             ) : (
               <span>Password default untuk login orang tua adalah: <strong>password123</strong>. Orang tua bisa mengubahnya setelah login.</span>
             )}
