@@ -5,6 +5,7 @@ import { absensiService } from '../../services/absensiService';
 import { semesterService } from '../../services/semesterService';
 import { exportRaporToPDF } from '../../utils/pdfExport';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import PageHeader from '../../components/Common/PageHeader';
 
 export default function RaporAnak() {
   const [anakList, setAnakList] = useState([]);
@@ -80,30 +81,46 @@ export default function RaporAnak() {
     }
   }
 
-  if (loading) return <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>;
+  if (loading) return <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>;
 
   if (anakList.length === 0) {
     return (
-      <div className="card p-8 text-center">
-        <div className="text-5xl mb-4">⚠️</div>
-        <h3 className="text-lg font-semibold mb-2">Belum Ada Anak Terdaftar</h3>
-        <p className="text-text-light">Hubungi admin untuk menghubungkan akun Anda dengan siswa.</p>
+      <div className="space-y-6 animate-in fade-in duration-300">
+        <PageHeader
+          icon="📄"
+          iconBg="from-orange-500 to-amber-500 shadow-orange-500/20"
+          title="Rapor Anak"
+          subtitle="Download rapor semester anak Anda"
+        />
+        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 bg-white dark:bg-slate-900 p-10 text-center">
+          <div className="text-6xl mb-4">👨‍👩‍👧</div>
+          <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Anak Terdaftar</h3>
+          <p className="text-slate-500 dark:text-slate-400">Hubungi admin untuk menghubungkan akun Anda dengan siswa.</p>
+        </div>
       </div>
     );
   }
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text">Rapor Anak</h1>
-        <p className="text-text-light mt-1">Download rapor semester anak Anda</p>
-      </div>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="📄"
+        iconBg="from-orange-500 to-amber-500 shadow-orange-500/20"
+        title="Rapor Anak"
+        subtitle="Download rapor semester anak Anda"
+      />
 
       {anakList.map(anak => (
-        <div key={anak.id} className="card p-6 mb-4">
-          <h3 className="text-lg font-semibold text-text mb-4">
-            {anak.nama} - {anak.kelas?.nama || '-'}
-          </h3>
+        <div key={anak.id} className="card overflow-hidden rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6">
+          <div className="flex items-center gap-4 mb-5 pb-5 border-b border-slate-100 dark:border-slate-800/60">
+            <div className="w-14 h-14 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-xl font-black flex items-center justify-center shadow-lg shadow-blue-600/20">
+              {initials(anak.nama)}
+            </div>
+            <div>
+              <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">{anak.nama}</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">Kelas: {anak.kelas?.nama || '-'}</p>
+            </div>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
             {semesterList.map(semester => (
@@ -111,11 +128,15 @@ export default function RaporAnak() {
                 key={semester.id}
                 onClick={() => handleGenerate(anak, semester)}
                 disabled={generating}
-                className="btn-secondary text-left p-4"
+                className="rounded-2xl border-2 border-blue-200 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 hover:border-blue-400 hover:shadow-lg transition-all p-4 text-left disabled:opacity-50 disabled:pointer-events-none"
               >
-                <div className="text-sm text-text-light mb-1">Rapor</div>
-                <div className="font-semibold">{semester.nama}</div>
-                <div className="text-xs text-text-light mt-1">{semester.tahun_ajaran?.nama}</div>
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 shrink-0 rounded-xl bg-white dark:bg-slate-900 border border-blue-200 dark:border-blue-800 flex items-center justify-center text-lg">📄</div>
+                  <div>
+                    <div className="text-sm font-bold text-slate-900 dark:text-white">{semester.nama}</div>
+                    <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{semester.tahun_ajaran?.nama}</div>
+                  </div>
+                </div>
               </button>
             ))}
           </div>
@@ -124,12 +145,20 @@ export default function RaporAnak() {
 
       {generating && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
-          <div className="card p-6 text-center">
+          <div className="rounded-3xl bg-white dark:bg-slate-900 p-8 shadow-2xl text-center">
             <LoadingSpinner size="lg" />
-            <p className="mt-4 text-text">Generating rapor...</p>
+            <p className="mt-4 text-slate-900 dark:text-white font-bold">Generating rapor...</p>
           </div>
         </div>
       )}
     </div>
   );
 }
+
+const initials = (nama) =>
+  (nama || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('') || '?';

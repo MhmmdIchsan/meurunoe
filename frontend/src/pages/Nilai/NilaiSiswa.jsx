@@ -3,6 +3,9 @@ import { nilaiService } from '../../services/nilaiService';
 import { semesterService } from '../../services/semesterService';
 import { useAuth } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import PageHeader from '../../components/Common/PageHeader';
+import EmptyState from '../../components/Common/EmptyState';
+import StatCard from '../../components/Common/StatCard';
 
 export default function NilaiSiswa() {
   const { user } = useAuth();
@@ -57,20 +60,22 @@ export default function NilaiSiswa() {
   const semesterObj = semesterList.find(s => s.id === Number(selectedSemester));
 
   if (loading) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text">Nilai Saya</h1>
-        <p className="text-text-light mt-1">Lihat nilai dan rapor Anda</p>
-      </div>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="📝"
+        iconBg="from-blue-600 to-indigo-600 shadow-blue-600/20"
+        title="Nilai Saya"
+        subtitle="Lihat nilai dan rapor Anda"
+      />
 
       {/* Filter Semester */}
-      <div className="card p-4 mb-4">
-        <label className="block text-sm font-medium text-text mb-2">Pilih Semester</label>
-        <select value={selectedSemester} onChange={handleSemesterChange} className="input-field w-64">
+      <div className="card p-5 border border-slate-200 dark:border-slate-800 rounded-2xl">
+        <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pilih Semester</label>
+        <select value={selectedSemester} onChange={handleSemesterChange} className="input-field w-full sm:w-64">
           <option value="">-- Pilih Semester --</option>
           {semesterList.map(s => (
             <option key={s.id} value={s.id}>
@@ -81,32 +86,36 @@ export default function NilaiSiswa() {
       </div>
 
       {!nilaiData ? (
-        <div className="card p-12 text-center">
-          <div className="text-5xl mb-4">📝</div>
-          <h3 className="text-lg font-semibold text-text mb-2">Belum Ada Nilai</h3>
-          <p className="text-text-light">Nilai untuk semester ini belum tersedia.</p>
+        <div className="card p-12 text-center border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
+          <div className="text-6xl mb-4">📝</div>
+          <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Nilai</h3>
+          <p className="text-slate-500 dark:text-slate-400">Nilai untuk semester ini belum tersedia.</p>
         </div>
       ) : (
         <>
           {/* Info Siswa */}
-          <div className="card p-6 mb-4 bg-gradient-to-r from-primary/10 to-primary/5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xl font-bold text-primary mb-1">
-                  {nilaiData.siswa?.nama || 'Siswa'}
-                </h3>
-                <p className="text-text-light">
-                  Kelas {nilaiData.siswa?.kelas?.nama || '-'} • 
-                  Semester {semesterObj?.nama || '-'}
-                </p>
+          <div className="card p-6 mb-4 bg-gradient-to-r from-blue-600/10 to-indigo-600/10 border-blue-500/20 dark:border-blue-800/40">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-blue-600/20">
+                  🎓
+                </div>
+                <div>
+                  <h3 className="text-xl font-extrabold text-blue-700 dark:text-blue-400 mb-1">
+                    {nilaiData.siswa?.nama || 'Siswa'}
+                  </h3>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">
+                    Kelas {nilaiData.siswa?.kelas?.nama || '-'} • Semester {semesterObj?.nama || '-'}
+                  </p>
+                </div>
               </div>
-              <div className="text-right">
-                <div className="text-3xl font-bold text-primary">
+              <div className="text-left sm:text-right">
+                <div className="text-3xl font-extrabold text-blue-700 dark:text-blue-400">
                   {nilaiData.rata_rata ? nilaiData.rata_rata.toFixed(2) : '-'}
                 </div>
-                <div className="text-sm text-text-light">Rata-rata</div>
+                <div className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Rata-rata</div>
                 {nilaiData.predikat_umum && (
-                  <span className={`badge ${getPredikatColor(nilaiData.predikat_umum)} mt-2`}>
+                  <span className={`mt-2 inline-flex px-3 py-1 rounded-xl text-xs font-bold border ${getPredikatColor(nilaiData.predikat_umum)}`}>
                     {nilaiData.predikat_umum}
                   </span>
                 )}
@@ -115,37 +124,33 @@ export default function NilaiSiswa() {
           </div>
 
           {/* Tabel Nilai */}
-          <div className="card overflow-hidden">
+          <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
             <div className="overflow-x-auto">
-              <table className="table-auto">
+              <table className="w-full text-left border-collapse">
                 <thead>
-                  <tr>
-                    <th>No</th>
-                    <th>Mata Pelajaran</th>
-                    <th>Harian</th>
-                    <th>UTS</th>
-                    <th>UAS</th>
-                    <th>Akhir</th>
-                    <th>Predikat</th>
+                  <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">No</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mata Pelajaran</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Harian</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">UTS</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">UAS</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Akhir</th>
+                    <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Predikat</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                   {!nilaiData.nilai || nilaiData.nilai.length === 0 ? (
-                    <tr>
-                      <td colSpan="7" className="text-center py-10 text-text-light">
-                        Belum ada nilai
-                      </td>
-                    </tr>
+                    <EmptyState colSpan={7} icon="📝" title="Belum ada nilai" message="Nilai belum tersedia untuk semester ini" />
                   ) : nilaiData.nilai.map((n, i) => (
-                    <tr key={n.id}>
-                      <td>{i + 1}</td>
-                      <td className="font-medium">{n.mata_pelajaran?.nama || '-'}</td>
-                      <td className="text-center">{n.nilai_harian}</td>
-                      <td className="text-center">{n.nilai_uts}</td>
-                      <td className="text-center">{n.nilai_uas}</td>
-                      <td className="text-center font-semibold">{n.nilai_akhir.toFixed(2)}</td>
-                      <td className="text-center">
-                        <span className={`badge ${getPredikatColor(n.predikat)}`}>
+                    <tr key={n.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+                      <td className="px-6 py-4 text-slate-500 dark:text-slate-400 font-bold">{i + 1}</td>
+                      <td className="px-6 py-4 font-bold text-slate-900 dark:text-slate-100">{n.mata_pelajaran?.nama || '-'}</td>
+                      <td className="px-6 py-4 text-center text-slate-700 dark:text-slate-300">{n.nilai_harian}</td>
+                      <td className="px-6 py-4 text-center text-slate-700 dark:text-slate-300">{n.nilai_uts}</td>
+                      <td className="px-6 py-4 text-center text-slate-700 dark:text-slate-300">{n.nilai_uas}</td>
+                      <td className="px-6 py-4 text-center font-semibold text-slate-900 dark:text-slate-100">{n.nilai_akhir.toFixed(2)}</td>
+                      <td className="px-6 py-4 text-center">
+                        <span className={`px-3 py-1 rounded-xl text-xs font-bold border ${getPredikatColor(n.predikat)}`}>
                           {n.predikat}
                         </span>
                       </td>
@@ -157,27 +162,10 @@ export default function NilaiSiswa() {
           </div>
 
           {/* Summary */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mt-4">
-            <div className="card p-4">
-              <div className="text-sm text-text-light mb-1">Total Mata Pelajaran</div>
-              <div className="text-2xl font-bold text-text">{nilaiData.total_mapel || 0}</div>
-            </div>
-
-            <div className="card p-4">
-              <div className="text-sm text-text-light mb-1">Rata-rata Nilai</div>
-              <div className="text-2xl font-bold text-primary">
-                {nilaiData.rata_rata ? nilaiData.rata_rata.toFixed(2) : '-'}
-              </div>
-            </div>
-
-            <div className="card p-4">
-              <div className="text-sm text-text-light mb-1">Predikat Umum</div>
-              <div className="text-2xl font-bold">
-                <span className={`badge ${getPredikatColor(nilaiData.predikat_umum)} text-xl px-4 py-2`}>
-                  {nilaiData.predikat_umum || '-'}
-                </span>
-              </div>
-            </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <StatCard label="Total Mata Pelajaran" value={nilaiData.total_mapel || 0} sub="Mata pelajaran dinilai" color="indigo" icon="📚" />
+            <StatCard label="Rata-rata Nilai" value={nilaiData.rata_rata ? nilaiData.rata_rata.toFixed(2) : '-'} sub="Semester berjalan" color="emerald" icon="⭐" />
+            <StatCard label="Predikat Umum" value={nilaiData.predikat_umum || '-'} sub="Pencapaian akademik" color="amber" icon="🏅" />
           </div>
         </>
       )}
@@ -187,11 +175,11 @@ export default function NilaiSiswa() {
 
 function getPredikatColor(predikat) {
   switch (predikat) {
-    case 'A': return 'badge-success';
-    case 'B': return 'badge-info';
-    case 'C': return 'badge-warning';
-    case 'D': return 'badge-warning';
-    case 'E': return 'badge-error';
-    default: return 'badge-secondary';
+    case 'A': return 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-900/40';
+    case 'B': return 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-900/40';
+    case 'C': return 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900/40';
+    case 'D': return 'bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 border-orange-100 dark:border-orange-900/40';
+    case 'E': return 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/40';
+    default: return 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
   }
 }

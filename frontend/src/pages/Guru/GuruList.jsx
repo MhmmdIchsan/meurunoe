@@ -2,10 +2,11 @@ import { useState, useEffect } from 'react';
 import { guruService } from '../../services/guruService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
-
-// Field sesuai dokumentasi backend:
-// CREATE: email*, password*, nip, nama*, jenis_kelamin(L/P), alamat, telepon
-// UPDATE: nip, nama, jenis_kelamin, alamat, telepon, email, is_active
+import Alert from '../../components/Common/Alert';
+import PageHeader from '../../components/Common/PageHeader';
+import StatCard from '../../components/Common/StatCard';
+import EmptyState from '../../components/Common/EmptyState';
+import ConfirmDialog from '../../components/Common/ConfirmDialog';
 
 const EMPTY_CREATE = {
   nip: '', nama: '', jenis_kelamin: 'L',
@@ -17,6 +18,23 @@ const EMPTY_EDIT = {
   alamat: '', telepon: '',
 };
 
+const AVATAR_COLORS = [
+  'from-purple-500 to-fuchsia-500',
+  'from-indigo-500 to-blue-500',
+  'from-rose-500 to-pink-500',
+  'from-cyan-500 to-teal-500',
+  'from-amber-500 to-orange-500',
+];
+
+const avatarColor = (id) => AVATAR_COLORS[Number(id) % AVATAR_COLORS.length];
+const initials = (nama) =>
+  (nama || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('') || '?';
+
 export default function GuruList() {
   const [guru, setGuru]           = useState([]);
   const [loading, setLoading]     = useState(true);
@@ -27,6 +45,9 @@ export default function GuruList() {
   const [form, setForm]           = useState(EMPTY_CREATE);
   const [success, setSuccess]     = useState('');
   const [errMsg, setErrMsg]       = useState('');
+  const [search, setSearch]       = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting]   = useState(false);
 
   useEffect(() => { fetchGuru(); }, []);
 
@@ -63,13 +84,18 @@ export default function GuruList() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Yakin hapus data guru ini?')) return;
+    setDeleting(true);
     try {
       await guruService.delete(id);
+      setDeleteTarget(null);
       setSuccess('Data guru berhasil dihapus');
+      setTimeout(() => setSuccess(''), 3000);
       fetchGuru();
     } catch (e) {
+      setDeleteTarget(null);
       alert('Gagal hapus: ' + (e.response?.data?.message || e.message));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -79,8 +105,6 @@ export default function GuruList() {
 
     try {
       if (editMode) {
-        // PUT /guru/{id} — hanya data profil, TANPA email/password
-        // Backend UpdateGuruRequest: nip, nama, jenis_kelamin, alamat, telepon
         const payload = {
           nama:          form.nama,
           nip:           form.nip || undefined,
@@ -91,7 +115,6 @@ export default function GuruList() {
         await guruService.update(selected.id, payload);
         setSuccess('Data guru berhasil diperbarui');
       } else {
-        // POST /guru — email*, password*, nama*, + data profil
         const payload = {
           email:         form.email,
           password:      form.password,
@@ -105,27 +128,24 @@ export default function GuruList() {
         setSuccess('Data guru berhasil ditambahkan');
       }
       setShowModal(false);
+      setTimeout(() => setSuccess(''), 3000);
       fetchGuru();
     } catch (e) {
       const data = e.response?.data;
-      
-      // Ekstrak pesan error yang user-friendly
       let msg = 'Gagal menyimpan data guru';
-      
+
       if (data?.message) {
         msg = data.message;
       } else if (data?.errors) {
-        // Jika errors adalah object, ambil values-nya
         if (typeof data.errors === 'object' && !Array.isArray(data.errors)) {
-          const errorValues = Object.values(data.errors);
-          msg = errorValues.join('\n');
+          msg = Object.values(data.errors).join('\n');
         } else {
           msg = String(data.errors);
         }
       } else if (e.message) {
         msg = e.message;
       }
-      
+
       setErrMsg(msg);
     } finally {
       setSaving(false);
@@ -134,49 +154,143 @@ export default function GuruList() {
 
   const ch = (e) => setForm(p => ({ ...p, [e.target.name]: e.target.value }));
 
+  const filtered = guru.filter(g =>
+    !search ||
+    g.nama?.toLowerCase().includes(search.toLowerCase()) ||
+    g.nip?.includes(search) ||
+    g.user?.email?.toLowerCase().includes(search.toLowerCase()) ||
+    g.telepon?.includes(search)
+  );
+
+  const totalLaki = guru.filter(g => g.jenis_kelamin === 'L').length;
+  const totalPerempuan = guru.filter(g => g.jenis_kelamin === 'P').length;
+  const totalPunyaNIP = guru.filter(g => g.nip).length;
+
   if (loading) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-text">Data Guru</h1>
-          <p className="text-text-light mt-1">Total: {guru.length} guru terdaftar</p>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="👨‍🏫"
+        iconBg="from-purple-500 to-pink-500 shadow-purple-500/20"
+        title="Data Guru"
+        subtitle={`Kelola data pendidik & staf pengajar • ${guru.length} guru terdaftar`}
+      >
+        <button
+          onClick={openAdd}
+          className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:from-purple-500 hover:to-pink-400 text-white font-bold text-sm shadow-md shadow-purple-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+        >
+          ➕ Tambah Guru
+        </button>
+      </PageHeader>
+
+      {/* Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <StatCard label="Total Guru" value={guru.length} sub={`${guru.length} tenaga pendidik`} color="purple" icon="👨‍🏫" />
+        <StatCard label="Laki-laki" value={totalLaki} color="blue" icon="👨" />
+        <StatCard label="Perempuan" value={totalPerempuan} color="rose" icon="👩" />
+        <StatCard label="Memiliki NIP" value={totalPunyaNIP} sub={`${totalPunyaNIP} guru ber-NIP`} color="cyan" icon="🪪" />
+      </div>
+
+      {/* Info Box */}
+      <div className="p-5 rounded-2xl bg-blue-500/10 border border-blue-500/20 dark:border-blue-500/30 text-sm animate-in slide-in-from-top-4 duration-300 flex gap-3">
+        <span className="text-2xl">ℹ️</span>
+        <p className="font-medium text-blue-900 dark:text-blue-300 leading-relaxed">
+          Menambah guru otomatis membuat akun login dengan role <strong>Guru</strong>.
+          Gunakan email yang belum pernah dipakai di sistem.
+        </p>
+      </div>
+
+      {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
+      {errMsg && !showModal && <Alert type="error" message={errMsg} onClose={() => setErrMsg('')} />}
+
+      {/* Search Bar */}
+      <div className="card p-4 flex flex-col md:flex-row gap-3 rounded-2xl border border-slate-200 dark:border-slate-800">
+        <div className="relative flex-1">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+          <input
+            type="text"
+            placeholder="Cari nama, NIP, email, atau telepon..."
+            value={search}
+            onChange={e => setSearch(e.target.value)}
+            className="input-field pl-11"
+          />
         </div>
-        <button onClick={openAdd} className="btn-primary">➕ Tambah Guru</button>
+        {search && (
+          <button
+            onClick={() => setSearch('')}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+          >
+            Reset
+          </button>
+        )}
       </div>
 
-      <div className="p-4 mb-5 rounded-lg bg-blue-50 border border-blue-200 text-sm text-blue-800">
-        <strong>ℹ️ Info:</strong> Menambah guru otomatis membuat akun login dengan role <strong>Guru</strong>.
-        Gunakan email yang belum pernah dipakai di sistem.
-      </div>
-
-      {success && (
-        <div className="p-3 mb-4 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm">✅ {success}</div>
-      )}
-
-      <div className="card overflow-hidden">
+      {/* Table */}
+      <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
         <div className="overflow-x-auto">
-          <table className="table-auto">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr><th>NIP</th><th>Nama</th><th>L/P</th><th>Email Login</th><th>Telepon</th><th>Aksi</th></tr>
+              <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Guru</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">NIP</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Jenis Kelamin</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Email Login</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Telepon</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">Aksi</th>
+              </tr>
             </thead>
-            <tbody>
-              {guru.length === 0 ? (
-                <tr><td colSpan="6" className="text-center py-10 text-text-light">Belum ada data guru</td></tr>
-              ) : guru.map(item => (
-                <tr key={item.id}>
-                  <td className="font-mono text-sm">{item.nip || '-'}</td>
-                  <td className="font-medium">{item.nama}</td>
-                  <td>{item.jenis_kelamin === 'L' ? 'Laki-laki' : 'Perempuan'}</td>
-                  <td>{item.user?.email || '-'}</td>
-                  <td>{item.telepon || '-'}</td>
-                  <td>
-                    <div className="flex gap-3">
-                      <button onClick={() => openEdit(item)} className="text-primary text-sm hover:underline">✏️ Edit</button>
-                      <button onClick={() => handleDelete(item.id)} className="text-error text-sm hover:underline">🗑️ Hapus</button>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
+              {filtered.length === 0 ? (
+                <EmptyState
+                  colSpan={6}
+                  icon={search ? '🔍' : '👨‍🏫'}
+                  title={search ? 'Tidak ada data yang cocok' : 'Belum ada data guru'}
+                  message={search ? 'Coba ubah kata kunci pencarian' : 'Klik "Tambah Guru" untuk menambahkan data pertama'}
+                />
+              ) : filtered.map(item => (
+                <tr key={item.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+                  <td className="px-6 py-4">
+                    <div className="flex items-center gap-3">
+                      <div className={`w-10 h-10 shrink-0 rounded-full bg-gradient-to-br ${avatarColor(item.id)} text-white text-sm font-black flex items-center justify-center shadow-md`}>
+                        {initials(item.nama)}
+                      </div>
+                      <div>
+                        <span className="font-bold text-slate-900 dark:text-slate-100 block">{item.nama || '-'}</span>
+                        <span className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-56 block">{item.alamat || 'Alamat belum diisi'}</span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-6 py-4">
+                    <span className="font-mono text-sm text-slate-700 dark:text-slate-300">{item.nip || '-'}</span>
+                  </td>
+                  <td className="px-6 py-4">
+                    <span className={`px-3 py-1 rounded-xl text-xs font-bold border ${
+                      item.jenis_kelamin === 'L'
+                        ? 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-900/40'
+                        : 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/40'
+                    }`}>
+                      {item.jenis_kelamin === 'L' ? '👨 Laki-laki' : '👩 Perempuan'}
+                    </span>
+                  </td>
+                  <td className="px-6 py-4 font-semibold text-slate-600 dark:text-slate-300">{item.user?.email || '-'}</td>
+                  <td className="px-6 py-4 font-mono text-sm text-slate-700 dark:text-slate-300">{item.telepon || '-'}</td>
+                  <td className="px-6 py-4">
+                    <div className="flex justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                      <button
+                        onClick={() => openEdit(item)}
+                        className="px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors"
+                      >
+                        ✏️ Edit
+                      </button>
+                      <button
+                        onClick={() => setDeleteTarget(item)}
+                        className="px-3 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
+                      >
+                        🗑️ Hapus
+                      </button>
                     </div>
                   </td>
                 </tr>
@@ -190,25 +304,24 @@ export default function GuruList() {
         title={editMode ? 'Edit Data Guru' : 'Tambah Data Guru'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           {errMsg && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
               {errMsg}
             </div>
           )}
 
-          {/* Akun Login — hanya saat CREATE */}
           {!editMode && (
-            <div className="p-4 bg-gray-50 rounded-lg border border-border">
-              <p className="text-xs font-semibold text-text-light uppercase tracking-wide mb-3">
+            <div className="p-4 bg-slate-50 dark:bg-slate-950/40 rounded-2xl border border-border dark:border-slate-800">
+              <p className="text-xs font-bold text-slate-600 dark:text-slate-300 uppercase tracking-wider mb-3">
                 🔐 Akun Login Guru
               </p>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-sm font-medium text-text mb-1">Email * <span className="font-normal text-text-light">(harus unik)</span></label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email * <span className="font-normal normal-case text-slate-400">(harus unik)</span></label>
                   <input type="email" name="email" value={form.email} onChange={ch}
                     className="input-field" required placeholder="guru@sekolah.sch.id" />
                 </div>
                 <div>
-                  <label className="block text-sm font-medium text-text mb-1">Password * (min. 8 karakter)</label>
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Password * <span className="font-normal normal-case text-slate-400">(min. 8)</span></label>
                   <input type="password" name="password" value={form.password} onChange={ch}
                     className="input-field" required minLength={8} placeholder="Min. 8 karakter" />
                 </div>
@@ -216,15 +329,14 @@ export default function GuruList() {
             </div>
           )}
 
-          {/* Data Profil */}
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">NIP</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">NIP</label>
               <input name="nip" value={form.nip} onChange={ch}
                 className="input-field" placeholder="Nomor Induk Pegawai" />
             </div>
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Nama Lengkap * (min. 3 karakter)</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Nama Lengkap * <span className="font-normal normal-case text-slate-400">(min. 3)</span></label>
               <input name="nama" value={form.nama} onChange={ch}
                 className="input-field" required minLength={3} />
             </div>
@@ -232,26 +344,26 @@ export default function GuruList() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Jenis Kelamin</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Jenis Kelamin</label>
               <select name="jenis_kelamin" value={form.jenis_kelamin} onChange={ch} className="input-field">
                 <option value="L">Laki-laki</option>
                 <option value="P">Perempuan</option>
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Telepon</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Telepon</label>
               <input name="telepon" value={form.telepon} onChange={ch}
                 className="input-field" placeholder="08xx-xxxx-xxxx" />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-text mb-1">Alamat</label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Alamat</label>
             <textarea name="alamat" value={form.alamat} onChange={ch}
               className="input-field" rows="2" />
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-border">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={() => setShowModal(false)} className="btn-secondary">Batal</button>
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? 'Menyimpan...' : (editMode ? 'Update' : 'Simpan')}
@@ -259,6 +371,15 @@ export default function GuruList() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Hapus Data Guru"
+        message={`Yakin ingin menghapus data guru "${deleteTarget?.nama}"?\\nTindakan ini tidak dapat dibatalkan.`}
+        loading={deleting}
+        onConfirm={() => handleDelete(deleteTarget.id)}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth, extractRole } from '../../context/AuthContext';
 import { profileService } from '../../services/profileService';
+import LoadingSpinner from '../../components/Common/LoadingSpinner';
 
 const ROLE_LABEL = {
   admin: 'Admin Sekolah',
@@ -218,68 +219,65 @@ export default function ProfilePage() {
   // ─── Loading ──────────────────────────────────────────────────────────────
   if (fetching) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-center text-text-light">
-          <div className="text-3xl mb-2 animate-pulse">⏳</div>
-          <p>Memuat profil...</p>
-        </div>
+      <div className="flex items-center justify-center h-96">
+        <LoadingSpinner size="lg" />
       </div>
     );
   }
 
   // ─── Render ───────────────────────────────────────────────────────────────
   return (
-    <div className="max-w-3xl mx-auto space-y-6">
+    <div className="max-w-3xl mx-auto space-y-6 animate-in fade-in duration-300">
       <div>
-        <h1 className="text-2xl font-bold text-text">Profil Saya</h1>
-        <p className="text-text-light text-sm mt-1">Kelola informasi akun dan keamanan Anda</p>
+        <h1 className="text-3xl font-extrabold text-slate-900 dark:text-white tracking-tight">Profil Saya</h1>
+        <p className="text-slate-500 dark:text-slate-400 mt-1 font-medium">Kelola informasi akun, foto profil, dan keamanan password Anda.</p>
       </div>
 
       {/* Alert */}
       {message.text && (
-        <div className={`p-4 rounded-lg text-sm font-medium ${
+        <div className={`p-4 rounded-2xl text-sm font-semibold border ${
           message.type === 'success'
-            ? 'bg-green-50 text-green-700 border border-green-200'
-            : 'bg-red-50 text-red-700 border border-red-200'
+            ? 'bg-green-50/80 border-green-200 text-green-800 dark:bg-green-950/40 dark:border-green-800/60 dark:text-green-300'
+            : 'bg-red-50/80 border-red-200 text-red-800 dark:bg-red-950/40 dark:border-red-800/60 dark:text-red-300'
         }`}>
           {message.type === 'success' ? '✅ ' : '❌ '}{message.text}
         </div>
       )}
 
       {/* Summary Card */}
-      <div className="card p-6 flex items-center gap-6">
+      <div className="card p-6 flex flex-col sm:flex-row items-center gap-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-lg">
         <div className="relative flex-shrink-0">
           {displayFoto ? (
             <img
               src={displayFoto}
               alt="Foto Profil"
-              className="w-20 h-20 rounded-full object-cover border-4 border-accent"
+              className="w-24 h-20 sm:w-20 sm:h-20 rounded-full object-cover border-4 border-indigo-500 shadow-md"
             />
           ) : (
-            <div className="w-20 h-20 rounded-full bg-primary flex items-center justify-center text-white text-2xl font-bold border-4 border-accent">
+            <div className="w-20 h-20 rounded-full bg-gradient-to-tr from-indigo-600 to-pink-500 flex items-center justify-center text-white text-2xl font-black border-4 border-indigo-500 shadow-md">
               {initials}
             </div>
           )}
           {fotoPreview && (
-            <span className="absolute -bottom-1 -right-1 bg-warning text-white text-xs px-1.5 py-0.5 rounded-full">
+            <span className="absolute -bottom-1 -right-1 bg-amber-500 text-white text-[10px] font-bold px-2 py-0.5 rounded-full shadow">
               Pratinjau
             </span>
           )}
         </div>
-        <div className="flex-1">
-          <h2 className="text-xl font-bold text-text">{profile?.nama || '-'}</h2>
-          <p className="text-text-light text-sm">{profile?.email || '-'}</p>
+        <div className="flex-1 text-center sm:text-left">
+          <h2 className="text-2xl font-bold text-slate-900 dark:text-white">{profile?.nama || '-'}</h2>
+          <p className="text-slate-500 dark:text-slate-400 text-sm font-semibold mt-0.5">{profile?.email || '-'}</p>
           {profile?.telepon && (
-            <p className="text-text-light text-sm">📞 {profile.telepon}</p>
+            <p className="text-slate-500 dark:text-slate-400 text-sm font-medium mt-1">📞 {profile.telepon}</p>
           )}
-          <span className="inline-block mt-2 px-3 py-1 bg-accent/30 text-primary text-xs font-semibold rounded-full">
+          <span className="inline-block mt-3 px-3 py-1 bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-bold rounded-xl border border-indigo-100 dark:border-indigo-900/40 uppercase">
             {roleLabel}
           </span>
         </div>
       </div>
 
       {/* Tabs */}
-      <div className="flex gap-1 bg-gray-100 p-1 rounded-lg w-fit">
+      <div className="flex gap-1.5 bg-slate-100 dark:bg-slate-950/80 p-1.5 rounded-2xl w-fit border border-slate-200/60 dark:border-slate-800/60 shadow-inner">
         {[
           { id: 'profile',  label: '👤 Edit Profil' },
           { id: 'foto',     label: '🖼️ Foto Profil' },
@@ -288,10 +286,10 @@ export default function ProfilePage() {
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`px-4 py-2 rounded-md text-sm font-medium transition-all ${
+            className={`px-5 py-2.5 rounded-xl text-sm font-bold transition-all ${
               activeTab === tab.id
-                ? 'bg-white text-primary shadow-sm'
-                : 'text-text-light hover:text-text'
+                ? 'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
             }`}
           >
             {tab.label}
@@ -301,12 +299,12 @@ export default function ProfilePage() {
 
       {/* ── Tab: Edit Profil ── */}
       {activeTab === 'profile' && (
-        <div className="card p-6">
-          <h3 className="text-lg font-semibold text-text mb-6">Informasi Profil</h3>
+        <div className="card p-6 sm:p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl">
+          <h3 className="text-lg font-extrabold text-slate-900 dark:text-white mb-6">Informasi Profil</h3>
           <form onSubmit={handleSaveProfile} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">
-                Nama Lengkap <span className="text-error">*</span>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                Nama Lengkap <span className="text-rose-500">*</span>
               </label>
               <input
                 type="text"
@@ -318,18 +316,18 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">Email</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email</label>
               <input
                 type="text"
                 value={profile?.email || '-'}
                 disabled
-                className="input w-full bg-gray-50 text-text-light cursor-not-allowed"
+                className="input w-full bg-slate-100 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400 cursor-not-allowed"
               />
-              <p className="text-xs text-text-light mt-1">Email tidak dapat diubah</p>
+              <p className="text-xs text-slate-400 mt-1.5 font-medium">Email tidak dapat diubah</p>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">Nomor Telepon</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Nomor Telepon</label>
               <input
                 type="tel"
                 value={profileForm.telepon}
@@ -340,17 +338,17 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">Role</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Role</label>
               <input
                 type="text"
                 value={roleLabel}
                 disabled
-                className="input w-full bg-gray-50 text-text-light cursor-not-allowed"
+                className="input w-full bg-slate-100 dark:bg-slate-900/40 text-slate-500 dark:text-slate-400 cursor-not-allowed"
               />
             </div>
 
             <div className="flex justify-end pt-2">
-              <button type="submit" disabled={loading} className="btn-primary px-6">
+              <button type="submit" disabled={loading} className="px-6 py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-indigo-500 hover:from-indigo-500 hover:to-indigo-400 text-white font-bold text-sm shadow-md shadow-indigo-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none">
                 {loading ? 'Menyimpan...' : 'Simpan Perubahan'}
               </button>
             </div>
@@ -360,33 +358,33 @@ export default function ProfilePage() {
 
       {/* ── Tab: Foto Profil ── */}
       {activeTab === 'foto' && (
-        <div className="card p-6">
-          <h3 className="text-lg font-semibold text-text mb-6">Foto Profil</h3>
+        <div className="card p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl">
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Foto Profil</h3>
           <div className="flex flex-col items-center gap-6">
             <div className="relative">
               {displayFoto ? (
                 <img
                   src={displayFoto}
                   alt="Foto Profil"
-                  className="w-36 h-36 rounded-full object-cover border-4 border-accent shadow-lg"
+                  className="w-36 h-36 rounded-full object-cover border-4 border-indigo-500 shadow-xl"
                 />
               ) : (
-                <div className="w-36 h-36 rounded-full bg-primary flex items-center justify-center text-white text-4xl font-bold border-4 border-accent shadow-lg">
+                <div className="w-36 h-36 rounded-full bg-gradient-to-tr from-indigo-600 to-pink-500 flex items-center justify-center text-white text-4xl font-black border-4 border-indigo-500 shadow-xl">
                   {initials}
                 </div>
               )}
               {fotoPreview && (
-                <div className="absolute inset-0 rounded-full ring-4 ring-warning ring-offset-2 pointer-events-none" />
+                <div className="absolute inset-0 rounded-full ring-4 ring-amber-500 ring-offset-2 dark:ring-offset-slate-900 pointer-events-none" />
               )}
             </div>
 
             <div
-              className="w-full border-2 border-dashed border-border rounded-xl p-8 text-center cursor-pointer hover:border-primary hover:bg-blue-50 transition-colors"
+              className="w-full border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl p-8 text-center cursor-pointer hover:border-indigo-500 hover:bg-indigo-50/50 dark:hover:bg-indigo-950/20 transition-all"
               onClick={() => fileInputRef.current?.click()}
             >
-              <div className="text-4xl mb-3">📁</div>
-              <p className="text-text font-medium">Klik untuk pilih foto</p>
-              <p className="text-text-light text-sm mt-1">JPG, PNG, WebP — Maksimal 2MB</p>
+              <div className="text-5xl mb-3">📁</div>
+              <p className="text-slate-800 dark:text-slate-200 font-bold text-base">Klik untuk pilih foto</p>
+              <p className="text-slate-400 text-xs mt-1.5 font-semibold">JPG, PNG, WebP — Maksimal 2MB</p>
               <input
                 ref={fileInputRef}
                 type="file"
@@ -398,18 +396,18 @@ export default function ProfilePage() {
 
             {fotoPreview ? (
               <div className="flex gap-3">
-                <button onClick={handleSaveFoto} disabled={uploadingFoto} className="btn-primary px-6">
+                <button onClick={handleSaveFoto} disabled={uploadingFoto} className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-green-500 hover:from-emerald-500 hover:to-green-400 text-white font-bold text-sm shadow-md shadow-emerald-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none">
                   {uploadingFoto ? 'Mengupload...' : '✅ Simpan Foto'}
                 </button>
-                <button onClick={handleCancelFoto} className="btn-secondary px-6">Batal</button>
+                <button onClick={handleCancelFoto} className="btn-secondary px-6 font-bold">Batal</button>
               </div>
             ) : profile?.foto_profil ? (
-              <button onClick={handleRemoveFoto} disabled={uploadingFoto} className="text-sm text-error hover:underline">
+              <button onClick={handleRemoveFoto} disabled={uploadingFoto} className="text-sm font-bold text-rose-600 dark:text-rose-400 hover:underline">
                 🗑️ Hapus foto profil
               </button>
             ) : null}
 
-            <p className="text-xs text-text-light">
+            <p className="text-xs text-slate-400 dark:text-slate-500 font-semibold mt-2">
               Foto disimpan di server dan dapat diakses dari perangkat manapun
             </p>
           </div>
@@ -418,12 +416,12 @@ export default function ProfilePage() {
 
       {/* ── Tab: Ganti Password ── */}
       {activeTab === 'password' && (
-        <div className="card p-6">
-          <h3 className="text-lg font-semibold text-text mb-6">Ganti Password</h3>
+        <div className="card p-6 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl">
+          <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-6">Ganti Password</h3>
           <form onSubmit={handleChangePassword} className="space-y-5">
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">
-                Password Lama <span className="text-error">*</span>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                Password Lama <span className="text-rose-500">*</span>
               </label>
               <PasswordInput
                 value={passwordForm.password_lama}
@@ -433,8 +431,8 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">
-                Password Baru <span className="text-error">*</span>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                Password Baru <span className="text-rose-500">*</span>
               </label>
               <PasswordInput
                 value={passwordForm.password_baru}
@@ -447,8 +445,8 @@ export default function ProfilePage() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1.5">
-                Konfirmasi Password Baru <span className="text-error">*</span>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">
+                Konfirmasi Password Baru <span className="text-rose-500">*</span>
               </label>
               <PasswordInput
                 value={passwordForm.konfirmasi_password}
@@ -456,9 +454,9 @@ export default function ProfilePage() {
                 placeholder="Ulangi password baru"
               />
               {passwordForm.konfirmasi_password && (
-                <p className={`text-xs mt-1 ${
+                <p className={`text-xs font-bold mt-2 ${
                   passwordForm.password_baru === passwordForm.konfirmasi_password
-                    ? 'text-success' : 'text-error'
+                    ? 'text-emerald-500' : 'text-rose-500'
                 }`}>
                   {passwordForm.password_baru === passwordForm.konfirmasi_password
                     ? '✅ Password cocok' : '❌ Password tidak cocok'}
@@ -466,9 +464,9 @@ export default function ProfilePage() {
               )}
             </div>
 
-            <div className="bg-blue-50 border border-accent rounded-lg p-4 text-sm text-text-light">
-              <p className="font-medium text-text mb-1">Tips keamanan password:</p>
-              <ul className="list-disc list-inside space-y-0.5">
+            <div className="bg-indigo-500/10 border border-indigo-500/20 dark:border-indigo-500/30 rounded-2xl p-5 text-sm text-slate-600 dark:text-slate-300">
+              <p className="font-bold text-slate-800 dark:text-slate-100 mb-1.5">Tips keamanan password:</p>
+              <ul className="list-disc list-inside space-y-1 font-semibold text-xs">
                 <li>Minimal 8 karakter</li>
                 <li>Kombinasi huruf besar, kecil, dan angka</li>
                 <li>Jangan gunakan informasi pribadi</li>
@@ -476,7 +474,7 @@ export default function ProfilePage() {
             </div>
 
             <div className="flex justify-end pt-2">
-              <button type="submit" disabled={loading} className="btn-primary px-6">
+              <button type="submit" disabled={loading} className="px-6 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-500 hover:from-rose-500 hover:to-red-400 text-white font-bold text-sm shadow-md shadow-rose-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none">
                 {loading ? 'Menyimpan...' : 'Ubah Password'}
               </button>
             </div>
@@ -503,7 +501,7 @@ function PasswordInput({ value, onChange, placeholder }) {
       <button
         type="button"
         onClick={() => setShow(!show)}
-        className="absolute right-3 top-1/2 -translate-y-1/2 text-text-light hover:text-text"
+        className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
       >
         {show ? '🙈' : '👁️'}
       </button>

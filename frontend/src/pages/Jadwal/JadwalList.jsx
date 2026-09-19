@@ -7,6 +7,10 @@ import { semesterService } from '../../services/semesterService';
 import { useAuth, extractRole } from '../../context/AuthContext';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
+import Alert from '../../components/Common/Alert';
+import PageHeader from '../../components/Common/PageHeader';
+import EmptyState from '../../components/Common/EmptyState';
+import ConfirmDialog from '../../components/Common/ConfirmDialog';
 import { Link } from 'react-router-dom';
 
 const HARI = {
@@ -48,6 +52,8 @@ export default function JadwalList() {
   const [form, setForm]           = useState(EMPTY_FORM);
   const [success, setSuccess]     = useState('');
   const [errMsg, setErrMsg]       = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting]   = useState(false);
 
   // Filter
   const [filterSemester, setFilterSemester] = useState('');
@@ -153,13 +159,18 @@ export default function JadwalList() {
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Yakin hapus jadwal ini?')) return;
+    setDeleting(true);
     try {
       await jadwalService.delete(id);
+      setDeleteTarget(null);
       setSuccess('Jadwal berhasil dihapus');
       applyFilter();
+      setTimeout(() => setSuccess(''), 3000);
     } catch (e) {
+      setDeleteTarget(null);
       alert('Gagal hapus: ' + (e.response?.data?.message || e.message));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -224,34 +235,57 @@ export default function JadwalList() {
   }
 
   if (loading) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-text">Jadwal Pelajaran</h1>
-          <p className="text-text-light mt-1">
-            {semesterAktif
-              ? `Semester ${semesterAktif.nama} • ${semesterAktif.tahun_ajaran?.nama}`
-              : 'Semester belum diset'}
-          </p>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="📅"
+        iconBg="from-rose-500 to-pink-500 shadow-rose-500/20"
+        title="Jadwal Pelajaran"
+        subtitle={semesterAktif
+          ? `Semester ${semesterAktif.nama} • ${semesterAktif.tahun_ajaran?.nama}`
+          : 'Semester belum diset'}
+      >
+        <div className="flex items-center gap-2 p-1 rounded-2xl bg-slate-100 dark:bg-slate-800">
+          <button
+            onClick={() => setViewMode('table')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+              viewMode === 'table'
+                ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-md'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+            }`}
+          >
+            📋 Tabel
+          </button>
+          <button
+            onClick={() => setViewMode('timetable')}
+            className={`px-4 py-2 rounded-xl text-sm font-bold transition-all ${
+              viewMode === 'timetable'
+                ? 'bg-white dark:bg-slate-900 text-rose-600 dark:text-rose-400 shadow-md'
+                : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+            }`}
+          >
+            🗓️ Jadwal Mingguan
+          </button>
         </div>
         {role === 'admin' && (
-          <button onClick={openAdd} className="btn-primary">➕ Tambah Jadwal</button>
+          <button
+            onClick={openAdd}
+            className="px-5 py-3 rounded-xl bg-gradient-to-r from-rose-600 to-pink-500 hover:from-rose-500 hover:to-pink-400 text-white font-bold text-sm shadow-md shadow-rose-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+          >
+            ➕ Tambah Jadwal
+          </button>
         )}
-      </div>
+      </PageHeader>
 
-      {success && (
-        <div className="p-3 mb-4 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm">
-          ✅ {success}
-        </div>
-      )}
+      {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
+      {errMsg && !showModal && <Alert type="error" message={errMsg} onClose={() => setErrMsg('')} />}
 
       {/* Filter & View Mode */}
-      <div className="card p-4 mb-4">
-        <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+      <div className="card p-4 border border-slate-200 dark:border-slate-800 rounded-2xl">
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
           <select value={filterSemester} onChange={(e) => setFilterSemester(e.target.value)}
             className="input-field">
             <option value="">Semua Semester</option>
@@ -277,29 +311,6 @@ export default function JadwalList() {
               <option key={key} value={key}>{val}</option>
             ))}
           </select>
-
-          <div className="md:col-span-2 flex gap-2">
-            <button
-              onClick={() => setViewMode('table')}
-              className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                viewMode === 'table'
-                  ? 'bg-primary text-white'
-                  : 'bg-gray-100 text-text hover:bg-gray-200'
-              }`}
-            >
-              📋 Tabel
-            </button>
-            <button
-              onClick={() => setViewMode('timetable')}
-              className={`flex-1 px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                viewMode === 'timetable'
-                  ? 'bg-primary text-white'
-                  : 'bg-gray-100 text-text hover:bg-gray-200'
-              }`}
-            >
-              📅 Jadwal Mingguan
-            </button>
-          </div>
         </div>
       </div>
 
@@ -308,7 +319,7 @@ export default function JadwalList() {
           jadwalList={jadwalList}
           role={role}
           onEdit={openEdit}
-          onDelete={handleDelete}
+          onDelete={(item) => setDeleteTarget(item)}
         />
       ) : (
         <TimetableView
@@ -323,14 +334,14 @@ export default function JadwalList() {
         title={editMode ? 'Edit Jadwal' : 'Tambah Jadwal'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           {errMsg && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
               {errMsg}
             </div>
           )}
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Kelas *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Kelas *</label>
               <select name="kelas_id" value={form.kelas_id} onChange={ch}
                 className="input-field" required>
                 <option value="">-- Pilih Kelas --</option>
@@ -341,7 +352,7 @@ export default function JadwalList() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Guru *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Guru *</label>
               <select name="guru_id" value={form.guru_id} onChange={ch}
                 className="input-field" required>
                 <option value="">-- Pilih Guru --</option>
@@ -354,7 +365,7 @@ export default function JadwalList() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Mata Pelajaran *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Mata Pelajaran *</label>
               <select name="mata_pelajaran_id" value={form.mata_pelajaran_id} onChange={ch}
                 className="input-field" required>
                 <option value="">-- Pilih Mapel --</option>
@@ -365,7 +376,7 @@ export default function JadwalList() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Semester *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Semester *</label>
               <select name="semester_id" value={form.semester_id} onChange={ch}
                 className="input-field" required>
                 <option value="">-- Pilih Semester --</option>
@@ -380,7 +391,7 @@ export default function JadwalList() {
 
           <div className="grid grid-cols-3 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Hari *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Hari *</label>
               <select name="hari_ke" value={form.hari_ke} onChange={ch}
                 className="input-field" required>
                 <option value="">-- Pilih Hari --</option>
@@ -391,19 +402,19 @@ export default function JadwalList() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Jam Mulai *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Jam Mulai *</label>
               <input type="time" name="jam_mulai" value={form.jam_mulai} onChange={ch}
                 className="input-field" required />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Jam Selesai *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Jam Selesai *</label>
               <input type="time" name="jam_selesai" value={form.jam_selesai} onChange={ch}
                 className="input-field" required />
             </div>
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-border">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={() => setShowModal(false)} className="btn-secondary">
               Batal
             </button>
@@ -413,6 +424,15 @@ export default function JadwalList() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Hapus Jadwal"
+        message={`Yakin ingin menghapus jadwal pelajaran ini?\\nJadwal yang dihapus tidak dapat dikembalikan.`}
+        loading={deleting}
+        onConfirm={() => handleDelete(deleteTarget.id)}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }
@@ -422,42 +442,44 @@ export default function JadwalList() {
 // ═══════════════════════════════════════════════════════════════
 function TableView({ jadwalList, role, onEdit, onDelete }) {
   return (
-    <div className="card overflow-hidden">
+    <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
       <div className="overflow-x-auto">
-        <table className="table-auto">
+        <table className="w-full text-left border-collapse">
           <thead>
-            <tr>
-              <th>Hari</th>
-              <th>Jam</th>
-              <th>Kelas</th>
-              <th>Mata Pelajaran</th>
-              <th>Guru</th>
-              {role === 'admin' && <th>Aksi</th>}
+            <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Hari</th>
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Jam</th>
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Kelas</th>
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mata Pelajaran</th>
+              <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Guru</th>
+              {role === 'admin' && <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">Aksi</th>}
             </tr>
           </thead>
-          <tbody>
+          <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
             {jadwalList.length === 0 ? (
-              <tr>
-                <td colSpan={role === 'admin' ? 6 : 5} className="text-center py-10 text-text-light">
-                  Belum ada jadwal
-                </td>
-              </tr>
+              <EmptyState colSpan={role === 'admin' ? 6 : 5} icon="📅" title="Belum ada jadwal" message="Atur jadwal pelajaran untuk semester ini" />
             ) : jadwalList.map(j => (
-              <tr key={j.id}>
-                <td className="font-medium">{HARI[j.hari_ke]}</td>
-                <td className="font-mono text-sm">{j.jam_mulai} - {j.jam_selesai}</td>
-                <td>
-                  <span className="badge badge-info">{j.kelas?.nama}</span>
+              <tr key={j.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+                <td className="px-6 py-4">
+                  <span className="px-3 py-1 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 text-xs font-bold border border-rose-100 dark:border-rose-900/40">
+                    {HARI[j.hari_ke]}
+                  </span>
                 </td>
-                <td className="font-medium">{j.mata_pelajaran?.nama}</td>
-                <td className="text-sm">{j.guru?.nama}</td>
+                <td className="px-6 py-4 font-mono text-sm text-slate-700 dark:text-slate-300">{j.jam_mulai} - {j.jam_selesai}</td>
+                <td className="px-6 py-4">
+                  <span className="px-3 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-xs font-bold border border-indigo-100 dark:border-indigo-900/40">
+                    {j.kelas?.nama}
+                  </span>
+                </td>
+                <td className="px-6 py-4 font-bold text-slate-900 dark:text-slate-100">{j.mata_pelajaran?.nama}</td>
+                <td className="px-6 py-4 font-semibold text-slate-600 dark:text-slate-300">{j.guru?.nama}</td>
                 {role === 'admin' && (
-                  <td>
-                    <div className="flex gap-3">
-                      <button onClick={() => onEdit(j)} className="text-primary text-sm hover:underline">
+                  <td className="px-6 py-4">
+                    <div className="flex justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => onEdit(j)} className="px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors">
                         ✏️ Edit
                       </button>
-                      <button onClick={() => onDelete(j.id)} className="text-error text-sm hover:underline">
+                      <button onClick={() => onDelete(j)} className="px-3 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors">
                         🗑️ Hapus
                       </button>
                     </div>
@@ -475,51 +497,69 @@ function TableView({ jadwalList, role, onEdit, onDelete }) {
 // ═══════════════════════════════════════════════════════════════
 // TIMETABLE VIEW (Jadwal Mingguan)
 // ═══════════════════════════════════════════════════════════════
+const DAY_COLORS = {
+  1: { grad: 'from-rose-500 to-pink-500', text: 'text-rose-600 dark:text-rose-400' },
+  2: { grad: 'from-orange-500 to-amber-500', text: 'text-orange-600 dark:text-orange-400' },
+  3: { grad: 'from-emerald-500 to-teal-500', text: 'text-emerald-600 dark:text-emerald-400' },
+  4: { grad: 'from-sky-500 to-blue-500', text: 'text-sky-600 dark:text-sky-400' },
+  5: { grad: 'from-purple-500 to-fuchsia-500', text: 'text-purple-600 dark:text-purple-400' },
+  6: { grad: 'from-slate-500 to-slate-600', text: 'text-slate-600 dark:text-slate-400' },
+};
+
 function TimetableView({ jadwalPerHari, filterKelas, kelasList }) {
   const selectedKelas = kelasList.find(k => k.id === Number(filterKelas));
 
   return (
     <div>
       {filterKelas && selectedKelas && (
-        <div className="mb-4 p-4 bg-primary/10 rounded-lg border border-primary/20">
-          <p className="text-sm text-text">
-            Jadwal Kelas: <strong className="text-primary">{selectedKelas.nama}</strong>
+        <div className="mb-4 p-4 bg-gradient-to-r from-rose-600/10 to-pink-600/10 border border-rose-500/20 dark:border-rose-800/40 rounded-2xl flex items-center gap-3">
+          <span className="text-2xl">🏫</span>
+          <p className="text-sm font-medium text-slate-700 dark:text-slate-200">
+            Jadwal Kelas: <strong className="text-rose-600 dark:text-rose-400">{selectedKelas.nama}</strong>
           </p>
         </div>
       )}
 
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {Object.entries(HARI).map(([hariKe, namaHari]) => (
-          <div key={hariKe} className="card">
-            <div className="p-4 bg-primary/5 border-b border-border">
-              <h3 className="font-semibold text-text">{namaHari}</h3>
+        {Object.entries(HARI).map(([hariKe, namaHari]) => {
+          const dc = DAY_COLORS[hariKe] || DAY_COLORS[1];
+          return (
+            <div key={hariKe} className="card overflow-hidden border border-slate-200 dark:border-slate-800 rounded-2xl">
+              <div className={`p-4 bg-gradient-to-r ${dc.grad} text-white flex items-center justify-between`}>
+                <h3 className="font-extrabold">{namaHari}</h3>
+                <span className="text-xs font-bold bg-white/20 px-2.5 py-1 rounded-full backdrop-blur-sm">
+                  {jadwalPerHari[hariKe]?.length || 0} sesi
+                </span>
+              </div>
+              <div className="p-4 space-y-3">
+                {jadwalPerHari[hariKe]?.length === 0 ? (
+                  <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-4">Tidak ada jadwal</p>
+                ) : jadwalPerHari[hariKe]?.map(j => (
+                  <Link
+                    key={j.id}
+                    to={`/absensi?jadwal_id=${j.id}`}
+                    className="block p-3 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-800 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 hover:-translate-y-0.5 transition-all"
+                  >
+                    <div className="flex items-start justify-between mb-2">
+                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                        {j.jam_mulai} - {j.jam_selesai}
+                      </span>
+                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold border border-indigo-100 dark:border-indigo-900/40">
+                        {j.kelas?.nama}
+                      </span>
+                    </div>
+                    <p className="font-extrabold text-slate-900 dark:text-white text-sm mb-1">
+                      {j.mata_pelajaran?.nama}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      👨‍🏫 {j.guru?.nama}
+                    </p>
+                  </Link>
+                ))}
+              </div>
             </div>
-            <div className="p-4 space-y-3">
-              {jadwalPerHari[hariKe]?.length === 0 ? (
-                <p className="text-sm text-text-light text-center py-4">Tidak ada jadwal</p>
-              ) : jadwalPerHari[hariKe]?.map(j => (
-                <Link
-                  key={j.id}
-                  to={`/absensi?jadwal_id=${j.id}`}
-                  className="block p-3 rounded-lg border border-border hover:border-primary hover:bg-primary/5 transition-all"
-                >
-                  <div className="flex items-start justify-between mb-2">
-                    <span className="font-mono text-xs text-text-light">
-                      {j.jam_mulai} - {j.jam_selesai}
-                    </span>
-                    <span className="badge badge-info text-xs">{j.kelas?.nama}</span>
-                  </div>
-                  <p className="font-semibold text-text text-sm mb-1">
-                    {j.mata_pelajaran?.nama}
-                  </p>
-                  <p className="text-xs text-text-light">
-                    👨‍🏫 {j.guru?.nama}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );

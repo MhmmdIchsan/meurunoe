@@ -13,8 +13,6 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Redirect orang tua ke dashboard khusus mereka
-    // CRITICAL: Check current path untuk avoid infinite loop
     if ((role === 'orang tua' || role === 'orang_tua') && location.pathname === '/dashboard') {
       navigate('/orang-tua', { replace: true });
       return;
@@ -59,17 +57,25 @@ export default function Dashboard() {
   };
 
   if (loading) {
-    return <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>;
+    return <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>;
   }
 
   return (
-    <div>
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-3xl font-bold text-text">{greeting()}! 👋</h1>
-        <p className="text-text-light mt-2">
-          Selamat datang kembali, <span className="font-semibold text-text">{user?.nama}</span>
-        </p>
+    <div className="space-y-8 animate-in fade-in duration-300">
+      {/* Welcome Banner */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 p-8 sm:p-10 text-white shadow-2xl">
+        <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl pointer-events-none -mr-20 -mt-20" />
+        <div className="relative z-10 max-w-2xl">
+          <span className="px-3.5 py-1.5 rounded-full bg-white/20 text-white text-xs font-bold tracking-wider uppercase backdrop-blur-md mb-4 inline-block">
+            Portal {role.toUpperCase()}
+          </span>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mb-2">
+            {greeting()}, {user?.nama || 'User'}! 👋
+          </h1>
+          <p className="text-indigo-100 text-sm sm:text-base leading-relaxed">
+            Selamat datang kembali di sistem manajemen sekolah Meurunoe. Pantau aktivitas akademik, absensi, dan penugasan secara real-time.
+          </p>
+        </div>
       </div>
 
       {/* Role-specific Dashboard */}
@@ -80,211 +86,135 @@ export default function Dashboard() {
       {role === 'siswa' && <DashboardSiswa />}
       {role === 'orang tua' && <DashboardOrangTua />}
 
-      {/* Default untuk role lain */}
       {!['admin','wali kelas','guru','kepala sekolah','siswa','orang tua'].includes(role) && (
         <div className="card p-12 text-center">
           <div className="text-5xl mb-4">📊</div>
-          <h2 className="text-xl font-bold text-text mb-2">Dashboard</h2>
-          <p className="text-text-light">Selamat datang di Sistem Informasi Manajemen Sekolah</p>
+          <h2 className="text-xl font-bold text-text dark:text-slate-100 mb-2">Dashboard</h2>
+          <p className="text-text-light dark:text-slate-400">Selamat datang di Sistem Informasi Manajemen Sekolah</p>
         </div>
       )}
     </div>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════
-// DASHBOARD ADMIN
-// ═══════════════════════════════════════════════════════════════
 function DashboardAdmin() {
+  const cards = [
+    { title: 'Manajemen User', desc: 'Kelola akun & hak akses', path: '/users', icon: '👥', color: 'from-blue-500/10 to-indigo-500/15 border-blue-500/30 text-blue-500' },
+    { title: 'Data Siswa', desc: 'Daftar siswa & mutasi', path: '/siswa', icon: '🎓', color: 'from-emerald-500/10 to-teal-500/15 border-emerald-500/30 text-emerald-500' },
+    { title: 'Data Guru', desc: 'Daftar pendidik & staf', path: '/guru', icon: '👨‍🏫', color: 'from-purple-500/10 to-pink-500/15 border-purple-500/30 text-purple-500' },
+    { title: 'Data Kelas', desc: 'Struktur kelas & wali kelas', path: '/kelas', icon: '🏫', color: 'from-amber-500/10 to-orange-500/15 border-amber-500/30 text-amber-500' },
+    { title: 'Jadwal Pelajaran', desc: 'Atur jadwal KBM sekolah', path: '/jadwal', icon: '📅', color: 'from-rose-500/10 to-pink-500/15 border-rose-500/30 text-rose-500' },
+    { title: 'Laporan Akademik', desc: 'Analitik & rekap laporan', path: '/laporan', icon: '📈', color: 'from-indigo-500/10 to-blue-500/15 border-indigo-500/30 text-indigo-500' },
+  ];
+
   return (
-    <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <Link to="/users" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl">👥</div>
-          <div>
-            <div className="text-sm text-text-light">Manajemen</div>
-            <div className="text-lg font-bold text-text">User</div>
+    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+      {cards.map((c, idx) => (
+        <Link
+          key={idx}
+          to={c.path}
+          className={`card p-6 border hover:-translate-y-1 transition-all duration-300 shadow-sm hover:shadow-xl group relative overflow-hidden bg-gradient-to-br ${c.color}`}
+        >
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-white dark:bg-slate-900 border border-border dark:border-slate-800 flex items-center justify-center text-3xl shadow-inner group-hover:scale-110 transition-transform">
+              {c.icon}
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-text dark:text-slate-100 group-hover:text-primary dark:group-hover:text-indigo-400 transition-colors">
+                {c.title}
+              </h3>
+              <p className="text-xs text-text-light dark:text-slate-400 mt-0.5">{c.desc}</p>
+            </div>
           </div>
-        </div>
-      </Link>
-
-      <Link to="/siswa" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl">🎓</div>
-          <div>
-            <div className="text-sm text-text-light">Data</div>
-            <div className="text-lg font-bold text-text">Siswa</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/guru" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl">👨‍🏫</div>
-          <div>
-            <div className="text-sm text-text-light">Data</div>
-            <div className="text-lg font-bold text-text">Guru</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/kelas" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-amber-100 rounded-lg flex items-center justify-center text-2xl">🏫</div>
-          <div>
-            <div className="text-sm text-text-light">Data</div>
-            <div className="text-lg font-bold text-text">Kelas</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/jadwal" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-pink-100 rounded-lg flex items-center justify-center text-2xl">📅</div>
-          <div>
-            <div className="text-sm text-text-light">Kelola</div>
-            <div className="text-lg font-bold text-text">Jadwal</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/laporan" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-red-100 rounded-lg flex items-center justify-center text-2xl">📈</div>
-          <div>
-            <div className="text-sm text-text-light">Lihat</div>
-            <div className="text-lg font-bold text-text">Laporan</div>
-          </div>
-        </div>
-      </Link>
+        </Link>
+      ))}
     </div>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════
-// DASHBOARD WALI KELAS
-// ═══════════════════════════════════════════════════════════════
 function DashboardWaliKelas({ stats }) {
   if (!stats || !stats.kelas) {
     return (
       <div className="card p-12 text-center">
         <div className="text-5xl mb-4">📋</div>
-        <h2 className="text-xl font-bold text-text mb-2">Belum Menjadi Wali Kelas</h2>
-        <p className="text-text-light">Anda belum ditugaskan sebagai wali kelas.</p>
+        <h2 className="text-xl font-bold text-text dark:text-slate-100 mb-2">Belum Menjadi Wali Kelas</h2>
+        <p className="text-text-light dark:text-slate-400">Anda belum ditugaskan sebagai wali kelas pada periode ini.</p>
       </div>
     );
   }
 
   return (
-    <div>
-      {/* Kelas Info Card */}
-      <div className="card p-6 mb-6 bg-gradient-to-r from-primary/10 to-primary/5">
-        <div className="flex items-center justify-between">
+    <div className="space-y-6">
+      <div className="card p-8 bg-gradient-to-r from-indigo-600/10 via-purple-600/10 to-pink-600/10 border-indigo-500/20">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div>
-            <h2 className="text-2xl font-bold text-primary mb-1">Kelas {stats.kelas.nama}</h2>
-            <p className="text-text-light">
-              {stats.kelas.jurusan?.nama} • Tingkat {stats.kelas.tingkat}
+            <span className="text-xs font-bold uppercase tracking-wider text-indigo-600 dark:text-indigo-400">Kelas Binaan</span>
+            <h2 className="text-3xl font-extrabold text-text dark:text-slate-100 mt-1">Kelas {stats.kelas.nama}</h2>
+            <p className="text-text-light dark:text-slate-400 mt-1">
+              {stats.kelas.jurusan?.nama} &bull; Tingkat {stats.kelas.tingkat}
             </p>
           </div>
-          <div className="text-right">
-            <div className="text-3xl font-bold text-primary">{stats.jumlahSiswa}</div>
-            <div className="text-sm text-text-light">Siswa</div>
+          <div className="px-6 py-4 rounded-2xl bg-white dark:bg-slate-900 border border-border dark:border-slate-800 text-center shadow-sm">
+            <div className="text-3xl font-black text-indigo-600 dark:text-indigo-400">{stats.jumlahSiswa}</div>
+            <div className="text-xs font-bold text-text-light dark:text-slate-400 uppercase tracking-wider">Total Siswa</div>
           </div>
         </div>
       </div>
 
-      {/* Quick Access */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Link to="/wali-kelas/monitoring" className="card p-6 hover:shadow-lg transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl">📋</div>
-            <div>
-              <div className="text-sm text-text-light">Monitoring</div>
-              <div className="text-lg font-bold text-text">Kelas</div>
+        {[
+          { title: 'Monitoring Kelas', path: '/wali-kelas/monitoring', icon: '📋', desc: 'Kehadiran & rekap' },
+          { title: 'Input Absensi', path: '/absensi', icon: '✅', desc: 'Presensi harian' },
+          { title: 'Input Nilai', path: '/nilai', icon: '📝', desc: 'Penilaian akademik' },
+          { title: 'Jadwal Pelajaran', path: '/jadwal', icon: '📅', desc: 'Lihat jadwal KBM' },
+        ].map((item, idx) => (
+          <Link key={idx} to={item.path} className="card p-6 hover:-translate-y-1 transition-all shadow-sm hover:shadow-xl">
+            <div className="flex items-center gap-4">
+              <div className="w-12 h-12 rounded-xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-2xl font-bold">
+                {item.icon}
+              </div>
+              <div>
+                <h4 className="font-bold text-text dark:text-slate-100 text-base">{item.title}</h4>
+                <p className="text-xs text-text-light dark:text-slate-400">{item.desc}</p>
+              </div>
             </div>
-          </div>
-        </Link>
-
-        <Link to="/absensi" className="card p-6 hover:shadow-lg transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl">✅</div>
-            <div>
-              <div className="text-sm text-text-light">Input</div>
-              <div className="text-lg font-bold text-text">Absensi</div>
-            </div>
-          </div>
-        </Link>
-
-        <Link to="/nilai" className="card p-6 hover:shadow-lg transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl">📝</div>
-            <div>
-              <div className="text-sm text-text-light">Input</div>
-              <div className="text-lg font-bold text-text">Nilai</div>
-            </div>
-          </div>
-        </Link>
-
-        <Link to="/jadwal" className="card p-6 hover:shadow-lg transition-shadow">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 bg-amber-100 rounded-lg flex items-center justify-center text-2xl">📅</div>
-            <div>
-              <div className="text-sm text-text-light">Lihat</div>
-              <div className="text-lg font-bold text-text">Jadwal</div>
-            </div>
-          </div>
-        </Link>
+          </Link>
+        ))}
       </div>
     </div>
   );
 }
 
-// ═══════════════════════════════════════════════════════════════
-// DASHBOARD GURU
-// ═══════════════════════════════════════════════════════════════
 function DashboardGuru() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <Link to="/jadwal" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl">📅</div>
-          <div>
-            <div className="text-sm text-text-light">Jadwal</div>
-            <div className="text-lg font-bold text-text">Mengajar</div>
+      {[
+        { title: 'Jadwal Mengajar', path: '/jadwal', icon: '📅', desc: 'Agenda KBM kelas' },
+        { title: 'Input Absensi', path: '/absensi', icon: '✅', desc: 'Catat kehadiran siswa' },
+        { title: 'Input Nilai', path: '/nilai', icon: '📝', desc: 'Nilai tugas & ujian' },
+      ].map((item, idx) => (
+        <Link key={idx} to={item.path} className="card p-6 hover:-translate-y-1 transition-all shadow-sm hover:shadow-xl">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-3xl">
+              {item.icon}
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-text dark:text-slate-100">{item.title}</h3>
+              <p className="text-xs text-text-light dark:text-slate-400 mt-0.5">{item.desc}</p>
+            </div>
           </div>
-        </div>
-      </Link>
-
-      <Link to="/absensi" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl">✅</div>
-          <div>
-            <div className="text-sm text-text-light">Input</div>
-            <div className="text-lg font-bold text-text">Absensi</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/nilai" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl">📝</div>
-          <div>
-            <div className="text-sm text-text-light">Input</div>
-            <div className="text-lg font-bold text-text">Nilai</div>
-          </div>
-        </div>
-      </Link>
+        </Link>
+      ))}
     </div>
   );
 }
 
-// Placeholder untuk role lain
 function DashboardKepalaSekolah() {
   return (
     <div className="card p-12 text-center">
       <div className="text-5xl mb-4">🏫</div>
-      <h2 className="text-xl font-bold text-text mb-2">Dashboard Kepala Sekolah</h2>
-      <p className="text-text-light">Fitur monitoring dan laporan akan segera tersedia</p>
+      <h2 className="text-xl font-bold text-text dark:text-slate-100 mb-2">Dashboard Kepala Sekolah</h2>
+      <p className="text-text-light dark:text-slate-400">Monitoring laporan dan analitik institusi sekolah</p>
     </div>
   );
 }
@@ -292,35 +222,23 @@ function DashboardKepalaSekolah() {
 function DashboardSiswa() {
   return (
     <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-      <Link to="/jadwal" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center text-2xl">📅</div>
-          <div>
-            <div className="text-sm text-text-light">Jadwal</div>
-            <div className="text-lg font-bold text-text">Pelajaran</div>
+      {[
+        { title: 'Jadwal Pelajaran', path: '/jadwal', icon: '📅', desc: 'Lihat jadwal mingguan' },
+        { title: 'Nilai Saya', path: '/nilai-saya', icon: '📝', desc: 'Transparansi nilai' },
+        { title: 'Unduh Rapor', path: '/rapor', icon: '📄', desc: 'Rapor digital semester' },
+      ].map((item, idx) => (
+        <Link key={idx} to={item.path} className="card p-6 hover:-translate-y-1 transition-all shadow-sm hover:shadow-xl">
+          <div className="flex items-center gap-4">
+            <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 flex items-center justify-center text-3xl">
+              {item.icon}
+            </div>
+            <div>
+              <h3 className="text-lg font-bold text-text dark:text-slate-100">{item.title}</h3>
+              <p className="text-xs text-text-light dark:text-slate-400 mt-0.5">{item.desc}</p>
+            </div>
           </div>
-        </div>
-      </Link>
-
-      <Link to="/nilai" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center text-2xl">📝</div>
-          <div>
-            <div className="text-sm text-text-light">Lihat</div>
-            <div className="text-lg font-bold text-text">Nilai</div>
-          </div>
-        </div>
-      </Link>
-
-      <Link to="/rapor" className="card p-6 hover:shadow-lg transition-shadow">
-        <div className="flex items-center gap-4">
-          <div className="w-12 h-12 bg-purple-100 rounded-lg flex items-center justify-center text-2xl">📄</div>
-          <div>
-            <div className="text-sm text-text-light">Download</div>
-            <div className="text-lg font-bold text-text">Rapor</div>
-          </div>
-        </div>
-      </Link>
+        </Link>
+      ))}
     </div>
   );
 }
@@ -329,8 +247,8 @@ function DashboardOrangTua() {
   return (
     <div className="card p-12 text-center">
       <div className="text-5xl mb-4">👨‍👩‍👧</div>
-      <h2 className="text-xl font-bold text-text mb-2">Dashboard Orang Tua</h2>
-      <p className="text-text-light">Monitoring nilai dan absensi anak akan segera tersedia</p>
+      <h2 className="text-xl font-bold text-text dark:text-slate-100 mb-2">Portal Orang Tua</h2>
+      <p className="text-text-light dark:text-slate-400">Silakan akses menu Orang Tua untuk monitoring anak</p>
     </div>
   );
 }

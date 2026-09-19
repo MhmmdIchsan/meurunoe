@@ -7,6 +7,9 @@ import { absensiService } from '../../services/absensiService';
 import { exportRaporToPDF } from '../../utils/pdfExport';
 import { notifyRaporReady } from '../../utils/notifications';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import Alert from '../../components/Common/Alert';
+import EmptyState from '../../components/Common/EmptyState';
+import PageHeader from '../../components/Common/PageHeader';
 
 export default function RaporList() {
   const { user } = useAuth();
@@ -132,36 +135,63 @@ export default function RaporList() {
   const semesterObj = semesterList.find(s => s.id === Number(selectedSemester));
 
   if (loading && step === 1) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text">Generate Rapor</h1>
-        <p className="text-text-light mt-1">Cetak rapor siswa per semester</p>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="📄"
+        iconBg="from-blue-600 to-indigo-600 shadow-blue-600/20"
+        title="Generate Rapor"
+        subtitle="Cetak rapor siswa per semester dalam format PDF"
+      />
+
+      {/* Step Indicator */}
+      <div className="flex items-center gap-2 sm:gap-3">
+        {[
+          { no: 1, label: 'Pilih Kelas & Semester' },
+          { no: 2, label: 'Generate Rapor Siswa' },
+        ].map((s, i) => (
+          <div key={s.no} className="flex-1 flex items-center gap-2 sm:gap-3">
+            <div className={`flex items-center gap-2.5 px-4 py-3 rounded-2xl border transition-all duration-300 flex-1 ${
+              step >= s.no
+                ? 'bg-gradient-to-r from-blue-600 to-indigo-600 border-transparent text-white shadow-lg shadow-blue-600/20'
+                : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-400'
+            }`}>
+              <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black ${
+                step > s.no
+                  ? 'bg-white/20'
+                  : step === s.no
+                    ? 'bg-white text-blue-600'
+                    : 'bg-slate-100 dark:bg-slate-800 dark:bg-slate-950/60'
+              }`}>
+                {step > s.no ? '✓' : s.no}
+              </span>
+              <span className="text-sm font-bold truncate">{s.label}</span>
+            </div>
+            {i < 1 && <div className={`shrink-0 w-4 sm:w-8 h-1 rounded-full ${step > s.no ? 'bg-blue-500' : 'bg-slate-200 dark:bg-slate-800'}`} />}
+          </div>
+        ))}
       </div>
 
-      {success && (
-        <div className="p-4 mb-4 rounded-lg bg-green-50 border border-green-200 text-green-800">
-          ✅ {success}
-        </div>
-      )}
-
-      {errMsg && (
-        <div className="p-4 mb-4 rounded-lg bg-red-50 border border-red-200 text-red-700 whitespace-pre-line">
-          {errMsg}
-        </div>
-      )}
+      {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
+      {errMsg && <Alert type="error" message={errMsg} onClose={() => setErrMsg('')} />}
 
       {/* Step 1: Pilih Kelas & Semester */}
       {step === 1 && (
-        <div className="card p-6">
-          <h3 className="font-semibold text-text mb-4">Pilih Kelas & Semester</h3>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <div className="card p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
+          <div className="flex items-center gap-3 mb-6">
+            <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl">🏫</div>
             <div>
-              <label className="block text-sm font-medium text-text mb-2">Kelas *</label>
+              <h3 className="font-extrabold text-slate-900 dark:text-white">Pilih Kelas & Semester</h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">Tentukan rombongan belajar yang ingin di-cetak rapor-nya</p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Kelas *</label>
               <select
                 value={selectedKelas}
                 onChange={(e) => setSelectedKelas(e.target.value)}
@@ -175,7 +205,7 @@ export default function RaporList() {
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-2">Semester *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Semester *</label>
               <select
                 value={selectedSemester}
                 onChange={(e) => setSelectedSemester(e.target.value)}
@@ -191,11 +221,11 @@ export default function RaporList() {
             </div>
           </div>
 
-          <div className="flex justify-end">
+          <div className="flex justify-end mt-6">
             <button
               onClick={handleSelectKelas}
-              className="btn-primary"
               disabled={!selectedKelas || !selectedSemester}
+              className="px-6 py-3 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-500 hover:from-blue-500 hover:to-indigo-400 text-white font-bold text-sm shadow-md shadow-blue-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none"
             >
               Lanjutkan →
             </button>
@@ -207,60 +237,66 @@ export default function RaporList() {
       {step === 2 && (
         <div>
           {/* Info Header */}
-          <div className="card p-6 mb-4 bg-gradient-to-r from-primary/10 to-primary/5">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-xl font-bold text-primary mb-1">
-                  Kelas {kelasObj?.nama || '-'}
-                </h3>
-                <p className="text-text-light">
-                  Semester {semesterObj?.nama || '-'} • {semesterObj?.tahun_ajaran?.nama || '-'}
-                </p>
+          <div className="card p-6 mb-4 bg-gradient-to-r from-blue-600/10 to-indigo-600/10 border-blue-500/20 dark:border-blue-800/40">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center text-2xl shadow-lg shadow-blue-600/20">
+                  🏫
+                </div>
+                <div>
+                  <h3 className="text-xl font-extrabold text-blue-700 dark:text-blue-400 mb-1">
+                    Kelas {kelasObj?.nama || '-'}
+                  </h3>
+                  <p className="text-sm text-slate-500 dark:text-slate-400 font-medium">
+                    Semester {semesterObj?.nama || '-'} • {semesterObj?.tahun_ajaran?.nama || '-'}
+                  </p>
+                </div>
               </div>
-              <button
-                onClick={() => {
-                  setStep(1);
-                  setSiswaList([]);
-                }}
-                className="btn-secondary"
-              >
-                ← Ganti Kelas
-              </button>
+              <div className="flex items-center gap-2">
+                <span className="px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-sm font-bold text-slate-700 dark:text-slate-300">
+                  {siswaList.length} siswa
+                </span>
+                <button
+                  onClick={() => {
+                    setStep(1);
+                    setSiswaList([]);
+                  }}
+                  className="btn-secondary"
+                >
+                  ← Ganti Kelas
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Daftar Siswa */}
-          <div className="card overflow-hidden">
+          <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
             {loading ? (
               <div className="flex justify-center py-12"><LoadingSpinner /></div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="table-auto">
+                <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr>
-                      <th>No</th>
-                      <th>NISN</th>
-                      <th>Nama Siswa</th>
-                      <th>Aksi</th>
+                    <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">No</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">NISN</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Nama Siswa</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">Aksi</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                     {siswaList.length === 0 ? (
-                      <tr>
-                        <td colSpan="4" className="text-center py-10 text-text-light">
-                          Belum ada siswa di kelas ini
-                        </td>
-                      </tr>
+                      <EmptyState colSpan={4} icon="🎓" title="Belum ada siswa di kelas ini" message="Pastikan kelas memiliki data siswa" />
                     ) : siswaList.map((s, i) => (
-                      <tr key={s.id}>
-                        <td>{i + 1}</td>
-                        <td className="font-mono text-sm">{s.nisn}</td>
-                        <td className="font-medium">{s.nama}</td>
-                        <td>
+                      <tr key={s.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+                        <td className="px-6 py-4 text-slate-500 dark:text-slate-400 font-bold">{i + 1}</td>
+                        <td className="px-6 py-4 font-mono text-sm text-slate-700 dark:text-slate-300">{s.nisn}</td>
+                        <td className="px-6 py-4 font-bold text-slate-900 dark:text-slate-100">{s.nama}</td>
+                        <td className="px-6 py-4 text-right">
                           <button
                             onClick={() => handleGenerateRapor(s)}
                             disabled={generating}
-                            className="btn-primary text-sm"
+                            className="px-4 py-2 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-500 hover:from-blue-500 hover:to-indigo-400 text-white font-bold text-sm shadow-md shadow-blue-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none"
                           >
                             {generating ? '⏳ Generating...' : '📄 Generate Rapor'}
                           </button>

@@ -4,6 +4,11 @@ import { siswaService } from '../../services/siswaService';
 import api from '../../utils/api';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
+import Alert from '../../components/Common/Alert';
+import PageHeader from '../../components/Common/PageHeader';
+import StatCard from '../../components/Common/StatCard';
+import EmptyState from '../../components/Common/EmptyState';
+import ConfirmDialog from '../../components/Common/ConfirmDialog';
 
 const EMPTY_FORM = {
   nama: '',
@@ -12,6 +17,25 @@ const EMPTY_FORM = {
   alamat: '',
   pekerjaan: '',
 };
+
+const AVATAR_COLORS = [
+  'from-amber-500 to-orange-500',
+  'from-cyan-500 to-teal-500',
+  'from-fuchsia-500 to-purple-500',
+  'from-emerald-500 to-green-500',
+  'from-rose-500 to-pink-500',
+];
+
+const avatarColor = (id) => AVATAR_COLORS[Number(id) % AVATAR_COLORS.length];
+const initials = (nama) =>
+  (nama || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('') || '?';
+
+const HUBUNGAN_LABEL = { wali: 'Wali', ayah: 'Ayah', ibu: 'Ibu' };
 
 export default function OrangTuaList() {
   const [orangTuaList, setOrangTuaList] = useState([]);
@@ -26,10 +50,12 @@ export default function OrangTuaList() {
   const [success, setSuccess] = useState('');
   const [errMsg, setErrMsg] = useState('');
   const [search, setSearch] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   // Assign siswa state
   const [selectedSiswaIds, setSelectedSiswaIds] = useState([]);
-  const [hubunganMap, setHubunganMap] = useState({}); // { siswaId: 'ayah'/'ibu'/'wali' }
+  const [hubunganMap, setHubunganMap] = useState({});
   const [currentAnak, setCurrentAnak] = useState([]);
 
   useEffect(() => { fetchAll(); }, []);
@@ -44,7 +70,7 @@ export default function OrangTuaList() {
 
       const rawOrt = ortRes.data;
       const ortList = Array.isArray(rawOrt) ? rawOrt : (rawOrt?.data || []);
-      
+
       setOrangTuaList(ortList);
 
       const rawSiswa = siswaRes.data;
@@ -83,37 +109,38 @@ export default function OrangTuaList() {
 
   async function openAssign(orangTua) {
     setSelected(orangTua);
-    
-    // Gunakan data anak dari backend response
+
     const anak = orangTua.anak || [];
     setCurrentAnak(anak);
-    
-    // Pre-select siswa yang sudah di-assign
+
     const siswaIds = anak.map(a => a.siswa_id || a.siswa?.id).filter(Boolean);
     setSelectedSiswaIds(siswaIds);
-    
-    // Map hubungan existing
-    const hubunganMap = {};
+
+    const hMap = {};
     anak.forEach(a => {
       const sid = a.siswa_id || a.siswa?.id;
       if (sid) {
-        hubunganMap[sid] = a.hubungan || 'wali';
+        hMap[sid] = a.hubungan || 'wali';
       }
     });
-    setHubunganMap(hubunganMap);
-    
+    setHubunganMap(hMap);
+
     setShowAssignModal(true);
   }
 
   async function handleDelete(id) {
-    if (!window.confirm('Yakin hapus orang tua ini?')) return;
+    setDeleting(true);
     try {
       await orangTuaService.delete(id);
+      setDeleteTarget(null);
       setSuccess('Orang tua berhasil dihapus');
       fetchAll();
       setTimeout(() => setSuccess(''), 3000);
     } catch (e) {
+      setDeleteTarget(null);
       alert('Gagal hapus: ' + (e.response?.data?.message || e.message));
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -135,32 +162,30 @@ export default function OrangTuaList() {
         await orangTuaService.update(selected.id, payload);
         setSuccess('Orang tua berhasil diperbarui');
       } else {
-        // Untuk create, tambahkan password default
-        payload.password = 'password123'; // Password default
+        payload.password = 'password123';
         await orangTuaService.create(payload);
         setSuccess('Orang tua berhasil ditambahkan. Password default: password123');
       }
 
       setShowModal(false);
       fetchAll();
-      setTimeout(() => setSuccess(''), 3000);
+      setTimeout(() => setSuccess(''), 4000);
     } catch (e) {
       const data = e.response?.data;
       let msg = 'Gagal menyimpan data orang tua';
-      
+
       if (data?.message) {
         msg = data.message;
       } else if (data?.errors) {
         if (typeof data.errors === 'object' && !Array.isArray(data.errors)) {
-          const errorValues = Object.values(data.errors);
-          msg = errorValues.join('\n');
+          msg = Object.values(data.errors).join('\n');
         } else {
           msg = String(data.errors);
         }
       } else if (e.message) {
         msg = e.message;
       }
-      
+
       setErrMsg(msg);
     } finally {
       setSaving(false);
@@ -173,17 +198,14 @@ export default function OrangTuaList() {
     setSaving(true);
 
     try {
-      // Format: array of { siswa_id, hubungan }
       const assignments = selectedSiswaIds.map(siswaId => ({
         siswa_id: siswaId,
         hubungan: hubunganMap[siswaId] || 'wali',
       }));
 
-      // Try new format first, fallback to old format
       try {
         await orangTuaService.assignSiswa(selected.id, assignments);
       } catch (err) {
-        // Fallback: Backend masih expect siswa_ids array
         if (err.response?.status === 400) {
           const response = await api.post(`/orang-tua/${selected.id}/assign-siswa`, {
             siswa_ids: selectedSiswaIds,
@@ -196,11 +218,10 @@ export default function OrangTuaList() {
 
       setSuccess(`${selectedSiswaIds.length} siswa berhasil di-assign ke ${selected.nama}`);
       setShowAssignModal(false);
-      
-      // Reload data untuk update jumlah anak
+
       await fetchAll();
-      
-      setTimeout(() => setSuccess(''), 3000);
+
+      setTimeout(() => setSuccess(''), 4000);
     } catch (e) {
       const msg = e.response?.data?.message || e.message || 'Gagal assign siswa';
       setErrMsg(msg);
@@ -212,7 +233,6 @@ export default function OrangTuaList() {
   function toggleSiswa(siswaId) {
     setSelectedSiswaIds(prev => {
       if (prev.includes(siswaId)) {
-        // Uncheck - remove siswa
         setHubunganMap(hm => {
           const newMap = { ...hm };
           delete newMap[siswaId];
@@ -220,7 +240,6 @@ export default function OrangTuaList() {
         });
         return prev.filter(id => id !== siswaId);
       } else {
-        // Check - add siswa with default hubungan 'wali'
         setHubunganMap(hm => ({ ...hm, [siswaId]: 'wali' }));
         return [...prev, siswaId];
       }
@@ -233,92 +252,135 @@ export default function OrangTuaList() {
 
   const ch = (e) => setForm(p => ({ ...p, [e.target.name]: e.target.value }));
 
-  const filtered = orangTuaList.filter(o => 
+  const filtered = orangTuaList.filter(o =>
     o.nama?.toLowerCase().includes(search.toLowerCase()) ||
     o.email?.toLowerCase().includes(search.toLowerCase()) ||
-    o.telepon?.includes(search)
+    o.telepon?.includes(search) ||
+    o.pekerjaan?.toLowerCase().includes(search.toLowerCase())
   );
 
+  const totalAnak = orangTuaList.reduce((acc, o) => acc + (o.anak?.length || 0), 0);
+
   if (loading) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   return (
-    <div>
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-bold text-text">Data Orang Tua</h1>
-          <p className="text-text-light mt-1">Manajemen data orang tua / wali siswa</p>
-        </div>
-        <button onClick={openAdd} className="btn-primary">➕ Tambah Orang Tua</button>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="👨‍👩‍👧"
+        iconBg="from-amber-500 to-orange-500 shadow-amber-500/20"
+        title="Data Orang Tua"
+        subtitle={`Manajemen data orang tua / wali siswa dan relasi anak • ${orangTuaList.length} orang tua`}
+      >
+        <button
+          onClick={openAdd}
+          className="px-5 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white font-bold text-sm shadow-md shadow-amber-500/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+        >
+          ➕ Tambah Orang Tua
+        </button>
+      </PageHeader>
+
+      {/* Stat Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <StatCard label="Total Orang Tua" value={orangTuaList.length} sub="Orang tua / wali terdaftar" color="amber" icon="👨‍👩‍👧" />
+        <StatCard label="Total Relasi Anak" value={totalAnak} sub="Jumlah siswa terhubung" color="emerald" icon="🧒" />
+        <StatCard label="Total Siswa" value={siswaList.length} sub="Siswa tersedia untuk assign" color="blue" icon="🎓" />
       </div>
 
-      {success && (
-        <div className="p-3 mb-4 rounded-lg bg-green-50 border border-green-200 text-green-800 text-sm">
-          ✅ {success}
-        </div>
-      )}
+      {success && <Alert type="success" message={success} onClose={() => setSuccess('')} />}
+      {errMsg && !showModal && !showAssignModal && <Alert type="error" message={errMsg} onClose={() => setErrMsg('')} />}
 
-      {/* Search */}
-      <div className="card p-4 mb-4">
-        <input
-          type="text"
-          placeholder="Cari nama, email, atau telepon..."
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="input-field"
-        />
+      {/* Search Bar */}
+      <div className="card p-4 flex flex-col md:flex-row gap-3 rounded-2xl border border-slate-200 dark:border-slate-800">
+        <div className="relative flex-1">
+          <span className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400">🔍</span>
+          <input
+            type="text"
+            placeholder="Cari nama, email, telepon, atau pekerjaan..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="input-field pl-11"
+          />
+        </div>
+        {search && (
+          <button
+            onClick={() => setSearch('')}
+            className="px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 text-sm font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors"
+          >
+            Reset
+          </button>
+        )}
       </div>
 
       {/* Table */}
-      <div className="card overflow-hidden">
+      <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
         <div className="overflow-x-auto">
-          <table className="table-auto">
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr>
-                <th>No</th>
-                <th>Nama</th>
-                <th>Email</th>
-                <th>Telepon</th>
-                <th>Pekerjaan</th>
-                <th>Anak</th>
-                <th>Aksi</th>
+              <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Orang Tua</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Email</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Telepon</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Pekerjaan</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Anak</th>
+                <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-right">Aksi</th>
               </tr>
             </thead>
-            <tbody>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
               {filtered.length === 0 ? (
-                <tr>
-                  <td colSpan="7" className="text-center py-10 text-text-light">
-                    {search ? 'Tidak ada hasil' : 'Belum ada data orang tua'}
-                  </td>
-                </tr>
-              ) : filtered.map((o, i) => (
-                <tr key={o.id}>
-                  <td>{i + 1}</td>
-                  <td className="font-medium">{o.nama}</td>
-                  <td className="text-sm">{o.user?.email || o.email || '-'}</td>
-                  <td className="font-mono text-sm">{o.telepon || '-'}</td>
-                  <td className="text-sm">{o.pekerjaan || '-'}</td>
-                  <td>
-                    <button 
-                      onClick={() => openAssign(o)}
-                      className="text-primary text-sm hover:underline"
-                    >
-                      {o.anak?.length || 0} anak
-                    </button>
-                  </td>
-                  <td>
-                    <div className="flex gap-3">
-                      <button onClick={() => openEdit(o)} className="text-primary text-sm hover:underline">
-                        ✏️ Edit
+                <EmptyState
+                  colSpan={6}
+                  icon={search ? '🔍' : '👨‍👩‍👧'}
+                  title={search ? 'Tidak ada data yang cocok' : 'Belum ada data orang tua'}
+                  message={search ? 'Coba ubah kata kunci pencarian' : 'Klik "Tambah Orang Tua" untuk menambahkan data pertama'}
+                />
+              ) : filtered.map(o => {
+                const jumlahAnak = o.anak?.length || 0;
+                return (
+                  <tr key={o.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors group">
+                    <td className="px-6 py-4">
+                      <div className="flex items-center gap-3">
+                        <div className={`w-10 h-10 shrink-0 rounded-full bg-gradient-to-br ${avatarColor(o.id)} text-white text-sm font-black flex items-center justify-center shadow-md`}>
+                          {initials(o.nama)}
+                        </div>
+                        <div>
+                          <span className="font-bold text-slate-900 dark:text-slate-100 block">{o.nama || '-'}</span>
+                          <span className="text-xs text-slate-400 dark:text-slate-500 truncate max-w-56 block">{o.alamat || 'Alamat belum diisi'}</span>
+                        </div>
+                      </div>
+                    </td>
+                    <td className="px-6 py-4 font-semibold text-slate-600 dark:text-slate-300">{o.user?.email || o.email || '-'}</td>
+                    <td className="px-6 py-4 font-mono text-sm text-slate-700 dark:text-slate-300">{o.telepon || '-'}</td>
+                    <td className="px-6 py-4">
+                      <span className="px-3 py-1 rounded-xl bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 text-xs font-bold border border-purple-100 dark:border-purple-900/40">
+                        {o.pekerjaan || '-'}
+                      </span>
+                    </td>
+                    <td className="px-6 py-4">
+                      <button
+                        onClick={() => openAssign(o)}
+                        className={`px-3 py-1 rounded-xl text-xs font-bold border transition-all hover:scale-105 ${
+                          jumlahAnak > 0
+                            ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-900/40 hover:bg-emerald-100 dark:hover:bg-emerald-950/60'
+                            : 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900/40 hover:bg-amber-100 dark:hover:bg-amber-950/60'
+                        }`}>
+                        {jumlahAnak > 0 ? `${jumlahAnak} anak` : 'Assign'}
                       </button>
-                      <button onClick={() => handleDelete(o.id)} className="text-error text-sm hover:underline">
-                        🗑️ Hapus
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="px-6 py-4">
+                      <div className="flex justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                        <button onClick={() => openEdit(o)} className="px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors">
+                          ✏️ Edit
+                        </button>
+                        <button onClick={() => setDeleteTarget(o)} className="px-3 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors">
+                          🗑️ Hapus
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -329,53 +391,53 @@ export default function OrangTuaList() {
         title={editMode ? 'Edit Orang Tua' : 'Tambah Orang Tua'} size="lg">
         <form onSubmit={handleSubmit} className="space-y-4">
           {errMsg && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700 whitespace-pre-line">
               {errMsg}
             </div>
           )}
 
           <div>
-            <label className="block text-sm font-medium text-text mb-1">Nama Lengkap *</label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Nama Lengkap *</label>
             <input type="text" name="nama" value={form.nama} onChange={ch}
               className="input-field" required />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Email *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Email *</label>
               <input type="email" name="email" value={form.email} onChange={ch}
                 className="input-field" required />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-text mb-1">Telepon *</label>
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Telepon *</label>
               <input type="tel" name="telepon" value={form.telepon} onChange={ch}
                 className="input-field" required />
             </div>
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-text mb-1">Pekerjaan</label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pekerjaan</label>
             <input type="text" name="pekerjaan" value={form.pekerjaan} onChange={ch}
               className="input-field" />
           </div>
 
           <div>
-            <label className="block text-sm font-medium text-text mb-1">Alamat</label>
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Alamat</label>
             <textarea name="alamat" value={form.alamat} onChange={ch}
               className="input-field" rows="3" />
           </div>
 
-          <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-800">
-            <strong>ℹ️ Info:</strong> 
+          <div className="p-4 bg-blue-50 dark:bg-blue-950/40 rounded-xl text-sm text-blue-800 dark:text-blue-300 border border-blue-100 dark:border-blue-900/40">
+            <strong>ℹ️ Info:</strong>{' '}
             {editMode ? (
-              <span> Setelah update, Anda bisa assign siswa di tabel → klik "X anak"</span>
+              <span>Setelah update, Anda bisa assign siswa di tabel → klik tombol "X anak"</span>
             ) : (
-              <span> Password default untuk login orang tua adalah: <strong>password123</strong>. Orang tua bisa mengubahnya setelah login.</span>
+              <span>Password default untuk login orang tua adalah: <strong>password123</strong>. Orang tua bisa mengubahnya setelah login.</span>
             )}
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-border">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={() => setShowModal(false)} className="btn-secondary">
               Batal
             </button>
@@ -391,56 +453,62 @@ export default function OrangTuaList() {
         title={`Assign Siswa ke ${selected?.nama}`} size="lg">
         <form onSubmit={handleAssignSiswa} className="space-y-4">
           {errMsg && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
               {errMsg}
             </div>
           )}
 
-          <div className="p-3 bg-blue-50 rounded-lg text-sm text-blue-800 mb-4">
-            <strong>ℹ️ Pilih siswa</strong> yang merupakan anak dari {selected?.nama}. 
+          <div className="p-4 bg-amber-50 dark:bg-amber-950/40 rounded-xl text-sm text-amber-800 dark:text-amber-300 border border-amber-100 dark:border-amber-900/40">
+            <strong>ℹ️ Pilih siswa</strong> yang merupakan anak dari {selected?.nama}.
             Centang/uncentang untuk assign/unassign.
           </div>
 
-          <div className="max-h-96 overflow-y-auto border border-border rounded-lg">
+          <div className="max-h-96 overflow-y-auto border border-slate-200 dark:border-slate-800 rounded-2xl divide-y divide-slate-100 dark:divide-slate-800/60">
             {siswaList.length === 0 ? (
-              <div className="text-center py-12 text-text-light">Belum ada siswa</div>
-            ) : siswaList.map(s => (
-              <div key={s.id} className="p-3 hover:bg-gray-50 border-b border-border">
-                <label className="flex items-center gap-3 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={selectedSiswaIds.includes(s.id)}
-                    onChange={() => toggleSiswa(s.id)}
-                    className="w-4 h-4"
-                  />
-                  <div className="flex-1">
-                    <div className="font-medium text-text">{s.nama}</div>
-                    <div className="text-sm text-text-light">
-                      {s.nisn} • Kelas {s.kelas?.nama || '-'}
+              <div className="text-center py-12 text-slate-400 dark:text-slate-500 font-semibold">Belum ada siswa</div>
+            ) : siswaList.map(s => {
+              const isChecked = selectedSiswaIds.includes(s.id);
+              return (
+                <div key={s.id} className={`p-3 transition-colors ${isChecked ? 'bg-indigo-50/60 dark:bg-indigo-950/30' : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'}`}>
+                  <label className="flex items-center gap-3 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => toggleSiswa(s.id)}
+                      className="w-5 h-5 rounded-lg border-slate-300 text-indigo-600 focus:ring-indigo-500"
+                    />
+                    <div className={`w-9 h-9 shrink-0 rounded-full bg-gradient-to-br ${avatarColor(s.id)} text-white text-xs font-black flex items-center justify-center shadow-md`}>
+                      {initials(s.nama)}
                     </div>
-                  </div>
-                  {selectedSiswaIds.includes(s.id) && (
-                    <select
-                      value={hubunganMap[s.id] || 'wali'}
-                      onChange={(e) => handleHubunganChange(s.id, e.target.value)}
-                      onClick={(e) => e.stopPropagation()}
-                      className="input-field py-1 px-2 text-sm w-24"
-                    >
-                      <option value="wali">Wali</option>
-                      <option value="ayah">Ayah</option>
-                      <option value="ibu">Ibu</option>
-                    </select>
-                  )}
-                </label>
-              </div>
-            ))}
+                    <div className="flex-1 min-w-0">
+                      <div className="font-bold text-slate-900 dark:text-slate-100 truncate">{s.nama}</div>
+                      <div className="text-xs text-slate-400 dark:text-slate-500">
+                        {s.nisn} • Kelas {s.kelas?.nama_kelas || s.kelas?.nama || '-'}
+                      </div>
+                    </div>
+                    {isChecked && (
+                      <select
+                        value={hubunganMap[s.id] || 'wali'}
+                        onChange={(e) => handleHubunganChange(s.id, e.target.value)}
+                        onClick={(e) => e.stopPropagation()}
+                        className="w-28 py-1.5 px-2 text-sm rounded-xl bg-white dark:bg-slate-950 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                      >
+                        {Object.entries(HUBUNGAN_LABEL).map(([k, v]) => (
+                          <option key={k} value={k}>{v}</option>
+                        ))}
+                      </select>
+                    )}
+                  </label>
+                </div>
+              );
+            })}
           </div>
 
-          <div className="p-3 bg-gray-50 rounded-lg text-sm">
-            <strong>Total terpilih:</strong> {selectedSiswaIds.length} siswa
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-950/40 border border-slate-100 dark:border-slate-800 text-sm font-semibold text-slate-700 dark:text-slate-300">
+            ✨ Total terpilih: <span className="text-indigo-600 dark:text-indigo-400 font-black">{selectedSiswaIds.length}</span> siswa
           </div>
 
-          <div className="flex justify-end gap-3 pt-3 border-t border-border">
+          <div className="flex justify-end gap-3 pt-4 border-t border-slate-100 dark:border-slate-800">
             <button type="button" onClick={() => setShowAssignModal(false)} className="btn-secondary">
               Batal
             </button>
@@ -450,6 +518,15 @@ export default function OrangTuaList() {
           </div>
         </form>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={!!deleteTarget}
+        title="Hapus Data Orang Tua"
+        message={`Yakin ingin menghapus data "${deleteTarget?.nama}"?\\nRelasi anak dengan orang tua ini juga akan dihapus.`}
+        loading={deleting}
+        onConfirm={() => handleDelete(deleteTarget.id)}
+        onCancel={() => setDeleteTarget(null)}
+      />
     </div>
   );
 }

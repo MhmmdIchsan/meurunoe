@@ -3,8 +3,18 @@ import { orangTuaService } from '../../services/orangTuaService';
 import { jadwalService } from '../../services/jadwalService';
 import { semesterService } from '../../services/semesterService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import PageHeader from '../../components/Common/PageHeader';
 
 const HARI = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+const DAY_COLORS = {
+  1: 'from-rose-500 to-pink-500',
+  2: 'from-orange-500 to-amber-500',
+  3: 'from-emerald-500 to-teal-500',
+  4: 'from-sky-500 to-blue-500',
+  5: 'from-purple-500 to-fuchsia-500',
+  6: 'from-slate-500 to-slate-600',
+};
 
 export default function JadwalAnak() {
   const [anakList, setAnakList] = useState([]);
@@ -66,14 +76,22 @@ export default function JadwalAnak() {
     }
   }
 
-  if (loading) return <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>;
+  if (loading) return <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>;
 
   if (anakList.length === 0) {
     return (
-      <div className="card p-8 text-center">
-        <div className="text-5xl mb-4">⚠️</div>
-        <h3 className="text-lg font-semibold mb-2">Belum Ada Anak Terdaftar</h3>
-        <p className="text-text-light">Hubungi admin untuk menghubungkan akun Anda dengan siswa.</p>
+      <div className="space-y-6 animate-in fade-in duration-300">
+        <PageHeader
+          icon="📅"
+          iconBg="from-violet-600 to-purple-600 shadow-violet-600/20"
+          title="Jadwal Pelajaran Anak"
+          subtitle="Jadwal mingguan pelajaran anak Anda"
+        />
+        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 bg-white dark:bg-slate-900 p-10 text-center">
+          <div className="text-6xl mb-4">👨‍👩‍👧</div>
+          <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Anak Terdaftar</h3>
+          <p className="text-slate-500 dark:text-slate-400">Hubungi admin untuk menghubungkan akun Anda dengan siswa.</p>
+        </div>
       </div>
     );
   }
@@ -88,16 +106,18 @@ export default function JadwalAnak() {
   });
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text">Jadwal Pelajaran Anak</h1>
-        <p className="text-text-light mt-1">Jadwal mingguan pelajaran anak Anda</p>
-      </div>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="📅"
+        iconBg="from-violet-600 to-purple-600 shadow-violet-600/20"
+        title="Jadwal Pelajaran Anak"
+        subtitle="Jadwal mingguan pelajaran anak Anda"
+      />
 
       {/* Filter Anak */}
       {anakList.length > 1 && (
-        <div className="card p-4 mb-6">
-          <label className="block text-sm font-medium text-text mb-2">Pilih Anak</label>
+        <div className="card p-4 border border-slate-200 dark:border-slate-800 rounded-2xl">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pilih Anak</label>
           <select
             value={selectedAnak?.id || ''}
             onChange={handleAnakChange}
@@ -112,62 +132,70 @@ export default function JadwalAnak() {
 
       {/* Info Header */}
       {selectedAnak && (
-        <div className="card p-6 mb-6 bg-primary/5 border-2 border-primary/20">
-          <h2 className="text-xl font-bold text-primary mb-1">{selectedAnak.nama}</h2>
-          <p className="text-text-light">
-            Kelas: {selectedAnak.kelas?.nama || '-'} • 
-            NISN: {selectedAnak.nisn}
-          </p>
+        <div className="p-6 rounded-3xl bg-gradient-to-r from-blue-600/10 to-emerald-600/10 border border-blue-500/20 dark:border-blue-800/40">
+          <div className="flex items-center gap-4">
+            <div className="w-16 h-16 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-2xl font-black flex items-center justify-center shadow-lg shadow-blue-600/20">
+              {initials(selectedAnak.nama)}
+            </div>
+            <div>
+              <h2 className="text-xl font-extrabold text-blue-700 dark:text-blue-400 mb-1">{selectedAnak.nama}</h2>
+              <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                Kelas: {selectedAnak.kelas?.nama || '-'} • NISN: {selectedAnak.nisn}
+              </p>
+            </div>
+          </div>
         </div>
       )}
 
       {/* Jadwal Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {jadwalByHari.map(({ hari, jadwal }) => (
-          <div key={hari} className="card overflow-hidden">
-            <div className="bg-primary text-white px-4 py-3">
-              <h3 className="font-bold text-lg">{hari}</h3>
-            </div>
-            
-            <div className="p-4">
-              {jadwal.length === 0 ? (
-                <div className="text-center py-8 text-text-light text-sm">
-                  Tidak ada jadwal
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {jadwal.map((j) => (
+        {jadwalByHari.map(({ hari, jadwal }, idx) => {
+          const grad = DAY_COLORS[idx + 1] || DAY_COLORS[1];
+          return (
+            <div key={hari} className="card overflow-hidden border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl">
+              <div className={`p-4 bg-gradient-to-r ${grad} text-white flex items-center justify-between`}>
+                <h3 className="font-extrabold">{hari}</h3>
+                <span className="text-xs font-bold bg-white/20 px-2.5 py-1 rounded-full backdrop-blur-sm">
+                  {jadwal.length} sesi
+                </span>
+              </div>
+              <div className="p-4 space-y-3 bg-slate-50/50 dark:bg-slate-950/20">
+                {jadwal.length === 0 ? (
+                  <div className="text-center py-8 text-slate-400 dark:text-slate-500 text-sm">
+                    Tidak ada jadwal
+                  </div>
+                ) : (
+                  jadwal.map((j) => (
                     <div
                       key={j.id}
-                      className="p-3 bg-gray-50 rounded-lg border border-gray-200"
+                      className="p-3 rounded-2xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
                     >
-                      <div className="flex items-start justify-between mb-2">
-                        <div className="font-semibold text-text text-sm">
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <p className="font-extrabold text-slate-900 dark:text-white text-sm">
                           {j.mata_pelajaran?.nama || '-'}
-                        </div>
-                        <div className="text-xs text-primary font-mono bg-primary/10 px-2 py-1 rounded">
+                        </p>
+                        <span className="shrink-0 px-2.5 py-1 rounded-xl font-mono text-xs bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400">
                           {j.jam_mulai} - {j.jam_selesai}
-                        </div>
+                        </span>
                       </div>
-                      
-                      <div className="text-xs text-text-light">
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
                         👨‍🏫 {j.guru?.nama || '-'}
-                      </div>
+                      </p>
                     </div>
-                  ))}
-                </div>
-              )}
+                  ))
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Empty State */}
       {jadwalData.length === 0 && (
-        <div className="card p-8 text-center">
-          <div className="text-5xl mb-4">📅</div>
-          <h3 className="text-lg font-semibold mb-2">Belum Ada Jadwal</h3>
-          <p className="text-text-light">
+        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 bg-white dark:bg-slate-900 p-10 text-center">
+          <div className="text-6xl mb-4">📅</div>
+          <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Jadwal</h3>
+          <p className="text-slate-500 dark:text-slate-400">
             Jadwal pelajaran untuk kelas {selectedAnak?.kelas?.nama} belum tersedia.
           </p>
         </div>
@@ -175,3 +203,11 @@ export default function JadwalAnak() {
     </div>
   );
 }
+
+const initials = (nama) =>
+  (nama || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('') || '?';

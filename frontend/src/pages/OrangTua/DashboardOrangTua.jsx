@@ -6,6 +6,8 @@ import { nilaiService } from '../../services/nilaiService';
 import { absensiService } from '../../services/absensiService';
 import { semesterService } from '../../services/semesterService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import PageHeader from '../../components/Common/PageHeader';
+import StatCard from '../../components/Common/StatCard';
 
 export default function DashboardOrangTua() {
   const { user } = useAuth();
@@ -141,7 +143,7 @@ export default function DashboardOrangTua() {
   }
 
   if (loading) return (
-    <div className="flex items-center justify-center h-64"><LoadingSpinner size="lg" /></div>
+    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
   );
 
   console.log('🎨 Render - State:', { 
@@ -153,24 +155,26 @@ export default function DashboardOrangTua() {
   });
 
   return (
-    <div>
-      <div className="mb-6">
-        <h1 className="text-2xl font-bold text-text">Dashboard Orang Tua</h1>
-        <p className="text-text-light mt-1">Pantau perkembangan akademik anak Anda</p>
-      </div>
+    <div className="space-y-6 animate-in fade-in duration-300">
+      <PageHeader
+        icon="👨‍👩‍👧"
+        iconBg="from-emerald-600 to-teal-600 shadow-emerald-600/20"
+        title="Dashboard Orang Tua"
+        subtitle="Pantau perkembangan akademik anak Anda"
+      />
 
       {errMsg && (
-        <div className="card p-8 text-center border-2 border-red-200 bg-red-50">
+        <div className="rounded-3xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 p-8 text-center animate-in slide-in-from-top-4 duration-300">
           <div className="text-5xl mb-4">⚠️</div>
-          <h3 className="text-lg font-semibold text-red-900 mb-2">Perhatian</h3>
-          <p className="text-red-700">{errMsg}</p>
+          <h3 className="text-lg font-bold mb-2 text-amber-900 dark:text-amber-300">Perhatian</h3>
+          <p className="whitespace-pre-line">{errMsg}</p>
         </div>
       )}
 
       {/* Pilih Anak */}
       {anakList.length > 1 && (
-        <div className="card p-4 mb-4">
-          <label className="block text-sm font-medium text-text mb-2">Pilih Anak</label>
+        <div className="card p-4 border border-slate-200 dark:border-slate-800 rounded-2xl">
+          <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pilih Anak</label>
           <select 
             value={selectedAnak?.id || ''} 
             onChange={handleAnakChange} 
@@ -186,28 +190,30 @@ export default function DashboardOrangTua() {
       {selectedAnak && (
         <>
           {/* Info Anak */}
-          <div className="card p-6 mb-6 bg-gradient-to-r from-primary/10 to-primary/5">
-            <div className="flex items-center gap-4">
-              <div className="w-20 h-20 bg-primary rounded-full flex items-center justify-center text-white text-3xl font-bold">
-                {selectedAnak.nama.charAt(0).toUpperCase()}
-              </div>
-              <div className="flex-1">
-                <h2 className="text-2xl font-bold text-primary mb-1">{selectedAnak.nama}</h2>
-                <p className="text-text-light">
-                  NISN: {selectedAnak.nisn} • Kelas: {selectedAnak.kelas?.nama || '-'}
-                </p>
-                <p className="text-text-light text-sm">
-                  Semester {semesterAktif?.nama || '-'} • {semesterAktif?.tahun_ajaran?.nama || '-'}
-                </p>
+          <div className="p-6 rounded-3xl bg-gradient-to-r from-blue-600/10 to-emerald-600/10 border border-blue-500/20 dark:border-blue-800/40">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-4">
+                <div className="w-16 h-16 shrink-0 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white text-2xl font-black flex items-center justify-center shadow-lg shadow-blue-600/20">
+                  {initials(selectedAnak.nama)}
+                </div>
+                <div>
+                  <h2 className="text-xl sm:text-2xl font-extrabold text-blue-700 dark:text-blue-400 mb-1">{selectedAnak.nama}</h2>
+                  <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
+                    NISN: {selectedAnak.nisn} • Kelas: {selectedAnak.kelas?.nama || '-'}
+                  </p>
+                  <p className="text-sm text-slate-500 dark:text-slate-400">
+                    Semester {semesterAktif?.nama || '-'} • {semesterAktif?.tahun_ajaran?.nama || '-'}
+                  </p>
+                </div>
               </div>
               {nilaiData && (
-                <div className="text-right">
-                  <div className="text-4xl font-bold text-primary">
+                <div className="text-right shrink-0">
+                  <div className="text-3xl font-black text-blue-700 dark:text-blue-400">
                     {nilaiData.rata_rata ? nilaiData.rata_rata.toFixed(2) : '-'}
                   </div>
-                  <div className="text-sm text-text-light">Rata-rata Nilai</div>
+                  <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Rata-rata Nilai</div>
                   {nilaiData.predikat_umum && (
-                    <span className={`badge ${getPredikatColor(nilaiData.predikat_umum)} mt-2 text-base px-4 py-1`}>
+                    <span className={`px-3 py-1 rounded-xl text-xs font-bold border mt-2 inline-block ${getPredikatColor(nilaiData.predikat_umum)}`}>
                       {nilaiData.predikat_umum}
                     </span>
                   )}
@@ -216,96 +222,75 @@ export default function DashboardOrangTua() {
             </div>
           </div>
 
-          {/* Cards */}
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-            <div className="card p-6 bg-blue-50 border-2 border-blue-200">
-              <div className="text-sm text-blue-700 mb-1">Total Mata Pelajaran</div>
-              <div className="text-3xl font-bold text-blue-900">
-                {nilaiData?.total_mapel || 0}
-              </div>
-            </div>
-
-            <div className="card p-6 bg-green-50 border-2 border-green-200">
-              <div className="text-sm text-green-700 mb-1">Kehadiran</div>
-              <div className="text-3xl font-bold text-green-900">
-                {absensiData ? 
-                  ((absensiData.hadir / (absensiData.hadir + absensiData.izin + absensiData.sakit + absensiData.alfa)) * 100).toFixed(1)
-                  : '-'}%
-              </div>
-              <div className="text-xs text-green-700 mt-1">
-                {absensiData?.hadir || 0} dari {(absensiData?.hadir + absensiData?.izin + absensiData?.sakit + absensiData?.alfa) || 0} hari
-              </div>
-            </div>
-
-            <div className="card p-6 bg-yellow-50 border-2 border-yellow-200">
-              <div className="text-sm text-yellow-700 mb-1">Izin + Sakit</div>
-              <div className="text-3xl font-bold text-yellow-900">
-                {(absensiData?.izin || 0) + (absensiData?.sakit || 0)}
-              </div>
-              <div className="text-xs text-yellow-700 mt-1">hari</div>
-            </div>
-
-            <div className="card p-6 bg-red-50 border-2 border-red-200">
-              <div className="text-sm text-red-700 mb-1">Alfa (Tanpa Keterangan)</div>
-              <div className="text-3xl font-bold text-red-900">
-                {absensiData?.alfa || 0}
-              </div>
-              <div className="text-xs text-red-700 mt-1">hari</div>
-            </div>
+          {/* Stat Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <StatCard label="Total Mapel" value={nilaiData?.total_mapel || 0} sub="Mata pelajaran" color="indigo" icon="📚" />
+            <StatCard
+              label="Kehadiran"
+              value={absensiData ? `${((absensiData.hadir / (absensiData.hadir + absensiData.izin + absensiData.sakit + absensiData.alfa)) * 100).toFixed(1)}%` : '-'}
+              sub={`${absensiData?.hadir || 0} dari ${(absensiData?.hadir + absensiData?.izin + absensiData?.sakit + absensiData?.alfa) || 0} hari`}
+              color="emerald"
+              icon="✅"
+            />
+            <StatCard label="Izin + Sakit" value={(absensiData?.izin || 0) + (absensiData?.sakit || 0)} sub="hari" color="amber" icon="🩹" />
+            <StatCard label="Alfa" value={absensiData?.alfa || 0} sub="Tanpa keterangan" color="rose" icon="🚫" />
           </div>
 
           {/* Quick Actions */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
-            <Link to="/nilai-saya" className="card p-6 hover:shadow-lg transition-shadow">
-              <div className="text-4xl mb-3">📝</div>
-              <h3 className="font-semibold text-text mb-2">Lihat Nilai</h3>
-              <p className="text-sm text-text-light">Nilai lengkap semua mata pelajaran</p>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Link to="/nilai-saya" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
+              <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl mb-4">📝</div>
+              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Lihat Nilai</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Nilai lengkap semua mata pelajaran</p>
             </Link>
 
-            <Link to="/rapor" className="card p-6 hover:shadow-lg transition-shadow">
-              <div className="text-4xl mb-3">📄</div>
-              <h3 className="font-semibold text-text mb-2">Download Rapor</h3>
-              <p className="text-sm text-text-light">Rapor semester dalam format PDF</p>
+            <Link to="/rapor" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
+              <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl mb-4">📄</div>
+              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Download Rapor</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Rapor semester dalam format PDF</p>
             </Link>
 
-            <Link to="/jadwal-anak" className="card p-6 hover:shadow-lg transition-shadow">
-              <div className="text-4xl mb-3">📅</div>
-              <h3 className="font-semibold text-text mb-2">Jadwal Pelajaran</h3>
-              <p className="text-sm text-text-light">Jadwal mingguan anak Anda</p>
+            <Link to="/jadwal-anak" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
+              <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl mb-4">📅</div>
+              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Jadwal Pelajaran</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Jadwal mingguan anak Anda</p>
             </Link>
           </div>
 
           {/* Recent Nilai */}
           {nilaiData && nilaiData.nilai && nilaiData.nilai.length > 0 && (
-            <div className="card p-6">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-semibold text-text">📊 Nilai Terbaru</h3>
-                <Link to="/nilai-saya" className="text-primary text-sm hover:underline">
+            <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
+              <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 dark:border-slate-800/60">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">📊</div>
+                  <h3 className="font-extrabold text-slate-900 dark:text-white">Nilai Terbaru</h3>
+                </div>
+                <Link to="/nilai-saya" className="text-blue-700 dark:text-blue-400 text-sm font-bold hover:underline">
                   Lihat Semua →
                 </Link>
               </div>
               <div className="overflow-x-auto">
-                <table className="table-auto">
+                <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr>
-                      <th>Mata Pelajaran</th>
-                      <th>Harian</th>
-                      <th>UTS</th>
-                      <th>UAS</th>
-                      <th>Akhir</th>
-                      <th>Predikat</th>
+                    <tr className="bg-slate-50 dark:bg-slate-950/40 border-b border-slate-100 dark:border-slate-800/60">
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Mata Pelajaran</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">Harian</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">UTS</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">UAS</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">Akhir</th>
+                      <th className="px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 text-center">Predikat</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60">
                     {nilaiData.nilai.slice(0, 5).map(n => (
-                      <tr key={n.id}>
-                        <td className="font-medium">{n.mata_pelajaran?.nama || '-'}</td>
-                        <td className="text-center">{n.nilai_harian}</td>
-                        <td className="text-center">{n.nilai_uts}</td>
-                        <td className="text-center">{n.nilai_uas}</td>
-                        <td className="text-center font-semibold">{n.nilai_akhir.toFixed(2)}</td>
-                        <td className="text-center">
-                          <span className={`badge ${getPredikatColor(n.predikat)}`}>
+                      <tr key={n.id} className="hover:bg-slate-50/50 dark:hover:bg-slate-950/20 transition-colors">
+                        <td className="px-6 py-4 font-bold text-slate-900 dark:text-slate-100">{n.mata_pelajaran?.nama || '-'}</td>
+                        <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_harian}</td>
+                        <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_uts}</td>
+                        <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_uas}</td>
+                        <td className="px-6 py-4 text-center font-bold text-slate-900 dark:text-slate-100">{n.nilai_akhir.toFixed(2)}</td>
+                        <td className="px-6 py-4 text-center">
+                          <span className={`px-3 py-1 rounded-xl text-xs font-bold border ${getPredikatColor(n.predikat)}`}>
                             {n.predikat}
                           </span>
                         </td>
@@ -322,13 +307,21 @@ export default function DashboardOrangTua() {
   );
 }
 
+const initials = (nama) =>
+  (nama || '')
+    .split(' ')
+    .filter(Boolean)
+    .slice(0, 2)
+    .map(w => w[0].toUpperCase())
+    .join('') || '?';
+
 function getPredikatColor(predikat) {
   switch (predikat) {
-    case 'A': return 'badge-success';
-    case 'B': return 'badge-info';
-    case 'C': return 'badge-warning';
-    case 'D': return 'badge-warning';
-    case 'E': return 'badge-error';
-    default: return 'badge-secondary';
+    case 'A': return 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-900/40';
+    case 'B': return 'bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border-blue-100 dark:border-blue-900/40';
+    case 'C': return 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900/40';
+    case 'D': return 'bg-orange-50 dark:bg-orange-950/40 text-orange-600 dark:text-orange-400 border-orange-100 dark:border-orange-900/40';
+    case 'E': return 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/40';
+    default: return 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700';
   }
 }

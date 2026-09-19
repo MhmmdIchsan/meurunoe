@@ -1,8 +1,10 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
+import { ThemeProvider } from './context/ThemeContext';
 import PrivateRoute from './routes/PrivateRoute';
 import MainLayout from './components/Layout/MainLayout';
 
+import LandingPage  from './pages/LandingPage';
 import Login        from './pages/Login';
 import Dashboard    from './pages/Dashboard';
 import UserList     from './pages/Users/UserList';
@@ -40,59 +42,52 @@ import NilaiAnak from './pages/OrangTua/NilaiAnak';
 import JadwalAnak from './pages/OrangTua/JadwalAnak';
 import RaporAnak from './pages/OrangTua/RaporAnak';
 
-const ComingSoon = ({ title }) => (
-  <div className="card p-12 text-center">
-    <div className="text-5xl mb-4">🚧</div>
-    <h2 className="text-xl font-bold text-text mb-2">{title}</h2>
-    <p className="text-text-light">Halaman ini sedang dalam pengembangan</p>
-  </div>
-);
-
 function App() {
   return (
-    <AuthProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
+    <ThemeProvider>
+      <AuthProvider>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/" element={<LandingPage />} />
+            <Route path="/login" element={<Login />} />
 
-          <Route
-            path="/"
-            element={
-              <PrivateRoute>
-                <MainLayout />
-              </PrivateRoute>
-            }
-          >
-            <Route index element={<Navigate to="/dashboard" replace />} />
-            <Route path="profile"      element={<ProfilePage />} />
-            <Route path="dashboard"    element={<Dashboard />} />
-            <Route path="users"        element={<UserList />} />
-            <Route path="siswa"        element={<SiswaList />} />
-            <Route path="guru"         element={<GuruList />} />
-            <Route path="kelas"        element={<KelasList />} />
-            <Route path="mapel"        element={<MataPelajaranList />} />
-            <Route path="tahun-ajaran" element={<TahunAjaranList />} />
-            <Route path="jadwal"       element={<JadwalList />} />
-            <Route path="absensi"      element={<AbsensiInput />} />
-            <Route path="nilai"        element={<NilaiInput />} />
-            <Route path="nilai-saya"   element={<NilaiSiswa />} />
-            <Route path="rapor"        element={<RaporList />} />
-            <Route path="analytics"    element={<DashboardAnalytics />} />
-            <Route path="laporan"      element={<LaporanList />} />
-            <Route path="orang-tua"    element={<DashboardOrangTua />} />
-            <Route path="orang-tua-list" element={<OrangTuaList />} />
-            <Route path="nilai-anak"   element={<NilaiAnak />} />
-            <Route path="jadwal-anak"  element={<JadwalAnak />} />
-            <Route path="rapor-anak"   element={<RaporAnak />} />
-            
-            {/* Wali Kelas Routes */}
-            <Route path="wali-kelas/monitoring" element={<MonitoringKelas />} />
-          </Route>
+            <Route
+              element={
+                <PrivateRoute>
+                  <MainLayout />
+                </PrivateRoute>
+              }
+            >
+              <Route path="dashboard"    element={<Dashboard />} />
+              <Route path="profile"      element={<ProfilePage />} />
+              <Route path="users"        element={<UserList />} />
+              <Route path="siswa"        element={<SiswaList />} />
+              <Route path="guru"         element={<GuruList />} />
+              <Route path="kelas"        element={<KelasList />} />
+              <Route path="mapel"        element={<MataPelajaranList />} />
+              <Route path="tahun-ajaran" element={<TahunAjaranList />} />
+              <Route path="jadwal"       element={<JadwalList />} />
+              <Route path="absensi"      element={<AbsensiInput />} />
+              <Route path="nilai"        element={<NilaiInput />} />
+              <Route path="nilai-saya"   element={<NilaiSiswa />} />
+              <Route path="rapor"        element={<RaporList />} />
+              <Route path="analytics"    element={<DashboardAnalytics />} />
+              <Route path="laporan"      element={<LaporanList />} />
+              <Route path="orang-tua"    element={<DashboardOrangTua />} />
+              <Route path="orang-tua-list" element={<OrangTuaList />} />
+              <Route path="nilai-anak"   element={<NilaiAnak />} />
+              <Route path="jadwal-anak"  element={<JadwalAnak />} />
+              <Route path="rapor-anak"   element={<RaporAnak />} />
+              
+              {/* Wali Kelas Routes */}
+              <Route path="wali-kelas/monitoring" element={<MonitoringKelas />} />
+            </Route>
 
-          <Route path="*" element={<Navigate to="/dashboard" replace />} />
-        </Routes>
-      </BrowserRouter>
-    </AuthProvider>
+            <Route path="*" element={<Navigate to="/" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </AuthProvider>
+    </ThemeProvider>
   );
 }
 

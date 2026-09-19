@@ -4,33 +4,33 @@
 
 @layer base {
   body {
-    @apply bg-background text-text;
+    @apply bg-background text-text dark:bg-slate-950 dark:text-slate-100 transition-colors duration-200;
   }
 }
 
 @layer components {
   .btn-primary {
-    @apply bg-primary hover:bg-primary-light text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200;
+    @apply bg-primary hover:bg-primary-light dark:bg-indigo-600 dark:hover:bg-indigo-500 text-white font-medium py-2 px-4 rounded-xl transition-all duration-200 shadow-sm;
   }
   
   .btn-secondary {
-    @apply bg-white hover:bg-gray-50 text-primary border border-primary font-medium py-2 px-4 rounded-lg transition-colors duration-200;
+    @apply bg-white dark:bg-slate-800 hover:bg-gray-50 dark:hover:bg-slate-700 text-primary dark:text-slate-200 border border-border dark:border-slate-700 font-medium py-2 px-4 rounded-xl transition-all duration-200 shadow-sm;
   }
   
   .btn-success {
-    @apply bg-success hover:bg-green-600 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200;
+    @apply bg-success hover:bg-green-600 text-white font-medium py-2 px-4 rounded-xl transition-all duration-200 shadow-sm;
   }
   
   .btn-danger {
-    @apply bg-error hover:bg-red-600 text-white font-medium py-2 px-4 rounded-lg transition-colors duration-200;
+    @apply bg-error hover:bg-red-600 text-white font-medium py-2 px-4 rounded-xl transition-all duration-200 shadow-sm;
   }
   
   .card {
-    @apply bg-surface border border-border rounded-lg shadow-sm;
+    @apply bg-surface dark:bg-slate-900 border border-border dark:border-slate-800 rounded-2xl shadow-sm transition-colors duration-200;
   }
   
-  .input-field {
-    @apply w-full px-3 py-2 border border-border rounded-lg focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent;
+  .input, .input-field {
+    @apply w-full px-4 py-2.5 bg-white dark:bg-slate-950 text-text dark:text-slate-100 border border-border dark:border-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-primary dark:focus:ring-indigo-500 focus:border-transparent transition-all;
   }
   
   .table-auto {
@@ -38,34 +38,34 @@
   }
   
   .table-auto thead {
-    @apply bg-gray-50 border-b border-border;
+    @apply bg-gray-50 dark:bg-slate-900 border-b border-border dark:border-slate-800;
   }
   
   .table-auto th {
-    @apply px-4 py-3 text-left text-sm font-semibold text-text;
+    @apply px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-text-light dark:text-slate-400;
   }
   
   .table-auto td {
-    @apply px-4 py-3 text-sm text-text-light border-b border-border;
+    @apply px-4 py-3 text-sm text-text dark:text-slate-200 border-b border-border dark:border-slate-800/60;
   }
   
   .badge {
-    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium;
+    @apply inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold;
   }
   
   .badge-success {
-    @apply bg-green-100 text-green-800;
+    @apply bg-green-100 text-green-800 dark:bg-green-950/60 dark:text-green-300;
   }
   
   .badge-warning {
-    @apply bg-yellow-100 text-yellow-800;
+    @apply bg-yellow-100 text-yellow-800 dark:bg-yellow-950/60 dark:text-yellow-300;
   }
   
   .badge-error {
-    @apply bg-red-100 text-red-800;
+    @apply bg-red-100 text-red-800 dark:bg-red-950/60 dark:text-red-300;
   }
   
   .badge-info {
-    @apply bg-blue-100 text-blue-800;
+    @apply bg-blue-100 text-blue-800 dark:bg-blue-950/60 dark:text-blue-300;
   }
 }
