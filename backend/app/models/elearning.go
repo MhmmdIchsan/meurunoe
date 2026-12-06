@@ -5,18 +5,18 @@ import "time"
 // ── Pertemuan ──────────────────────────────────────────────────
 
 type Pertemuan struct {
-	ID              uint      `gorm:"primaryKey" json:"id"`
-	JadwalID        uint      `gorm:"not null;index" json:"jadwal_id"`
-	PertemuanKe     int       `gorm:"not null" json:"pertemuan_ke"`
-	Tanggal         time.Time `gorm:"not null;type:date" json:"tanggal"`
-	Topik           string    `gorm:"type:varchar(255)" json:"topik"`
-	Deskripsi       string    `gorm:"type:text" json:"deskripsi"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID          uint      `gorm:"primaryKey" json:"id"`
+	JadwalID    uint      `gorm:"not null;index;uniqueIndex:idx_pertemuan_jadwal_ke" json:"jadwal_id"`
+	PertemuanKe int       `gorm:"not null;uniqueIndex:idx_pertemuan_jadwal_ke" json:"pertemuan_ke"`
+	Tanggal     time.Time `gorm:"not null;type:date" json:"tanggal"`
+	Topik       string    `gorm:"type:varchar(255)" json:"topik"`
+	Deskripsi   string    `gorm:"type:text" json:"deskripsi"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 
-	Jadwal    Jadwal       `gorm:"foreignKey:JadwalID" json:"jadwal,omitempty"`
-	Kehadiran []Kehadiran   `gorm:"foreignKey:PertemuanID" json:"kehadiran,omitempty"`
-	Materi    []Materi      `gorm:"foreignKey:PertemuanID" json:"materi,omitempty"`
+	Jadwal    Jadwal      `gorm:"foreignKey:JadwalID" json:"jadwal,omitempty"`
+	Kehadiran []Kehadiran `gorm:"foreignKey:PertemuanID" json:"kehadiran,omitempty"`
+	Materi    []Materi    `gorm:"foreignKey:PertemuanID" json:"materi,omitempty"`
 }
 
 // ── Kehadiran per Pertemuan ────────────────────────────────────
