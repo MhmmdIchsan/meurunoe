@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"sim-sekolah/app/models"
 	"sim-sekolah/config"
@@ -9,37 +11,29 @@ import (
 
 // ── Jurusan ───────────────────────────────────────────────────
 
-// GetJurusan godoc
-// @Summary Daftar jurusan
-// @Tags Jurusan
-// @Security BearerAuth
-// @Router /jurusan [get]
 func GetJurusan(c *gin.Context) {
 	var list []models.Jurusan
-	config.DB.Order("nama ASC").Find(&list)
+	if err := config.DB.Order("nama ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data jurusan")
+		return
+	}
 	utils.ResponseOK(c, "Daftar jurusan", list)
 }
 
-// GetJurusanByID godoc
-// @Summary Detail jurusan
-// @Tags Jurusan
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jurusan/{id} [get]
 func GetJurusanByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var j models.Jurusan
-	if err := config.DB.First(&j, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&j, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Jurusan tidak ditemukan")
 		return
 	}
 	utils.ResponseOK(c, "Detail jurusan", j)
 }
 
-// CreateJurusan godoc
-// @Summary Buat jurusan baru
-// @Tags Jurusan
-// @Security BearerAuth
-// @Router /jurusan [post]
 func CreateJurusan(c *gin.Context) {
 	var req struct {
 		Kode string `json:"kode" binding:"required,max=10"`
@@ -50,56 +44,70 @@ func CreateJurusan(c *gin.Context) {
 		return
 	}
 
+	kode := strings.TrimSpace(strings.ToUpper(req.Kode))
 	var existing models.Jurusan
-	if err := config.DB.Where("kode = ?", req.Kode).First(&existing).Error; err == nil {
+	if err := config.DB.Where("kode = ?", kode).First(&existing).Error; err == nil {
 		utils.ResponseBadRequest(c, "Kode jurusan sudah digunakan", nil)
 		return
 	}
 
-	j := models.Jurusan{Kode: req.Kode, Nama: req.Nama}
-	config.DB.Create(&j)
+	j := models.Jurusan{Kode: kode, Nama: strings.TrimSpace(req.Nama)}
+	if err := config.DB.Create(&j).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat jurusan")
+		return
+	}
 	utils.ResponseCreated(c, "Jurusan berhasil dibuat", j)
 }
 
-// UpdateJurusan godoc
-// @Summary Update jurusan
-// @Tags Jurusan
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jurusan/{id} [put]
 func UpdateJurusan(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var j models.Jurusan
-	if err := config.DB.First(&j, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&j, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Jurusan tidak ditemukan")
 		return
 	}
 
 	var req struct {
-		Kode string `json:"kode"`
-		Nama string `json:"nama"`
+		Kode string `json:"kode" binding:"omitempty,max=10"`
+		Nama string `json:"nama" binding:"omitempty,max=100"`
 	}
-	c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
+		return
+	}
 
 	if req.Kode != "" {
-		j.Kode = req.Kode
+		kode := strings.TrimSpace(strings.ToUpper(req.Kode))
+		var existing models.Jurusan
+		if err := config.DB.Where("kode = ? AND id != ?", kode, j.ID).First(&existing).Error; err == nil {
+			utils.ResponseBadRequest(c, "Kode jurusan sudah digunakan", nil)
+			return
+		}
+		j.Kode = kode
 	}
 	if req.Nama != "" {
-		j.Nama = req.Nama
+		j.Nama = strings.TrimSpace(req.Nama)
 	}
 
-	config.DB.Save(&j)
+	if err := config.DB.Save(&j).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengupdate jurusan")
+		return
+	}
 	utils.ResponseOK(c, "Jurusan berhasil diupdate", j)
 }
 
-// DeleteJurusan godoc
-// @Summary Hapus jurusan
-// @Tags Jurusan
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jurusan/{id} [delete]
 func DeleteJurusan(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var j models.Jurusan
-	if err := config.DB.First(&j, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&j, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Jurusan tidak ditemukan")
 		return
 	}
@@ -111,129 +119,142 @@ func DeleteJurusan(c *gin.Context) {
 		return
 	}
 
-	config.DB.Delete(&j)
+	if err := config.DB.Delete(&j).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus jurusan")
+		return
+	}
 	utils.ResponseOK(c, "Jurusan berhasil dihapus", nil)
 }
 
 // ── Mata Pelajaran ────────────────────────────────────────────
 
-// GetMataPelajaran godoc
-// @Summary Daftar mata pelajaran
-// @Tags Mata Pelajaran
-// @Security BearerAuth
-// @Param search query string false "Cari nama/kode"
-// @Router /mata-pelajaran [get]
 func GetMataPelajaran(c *gin.Context) {
 	query := config.DB.Model(&models.MataPelajaran{})
-	if search := c.Query("search"); search != "" {
+	if search := strings.TrimSpace(c.Query("search")); search != "" {
 		query = query.Where("nama ILIKE ? OR kode ILIKE ?", "%"+search+"%", "%"+search+"%")
 	}
 
 	var list []models.MataPelajaran
-	query.Order("nama ASC").Find(&list)
+	if err := query.Order("nama ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data mata pelajaran")
+		return
+	}
 	utils.ResponseOK(c, "Daftar mata pelajaran", list)
 }
 
-// GetMataPelajaranByID godoc
-// @Summary Detail mata pelajaran
-// @Tags Mata Pelajaran
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /mata-pelajaran/{id} [get]
 func GetMataPelajaranByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var mp models.MataPelajaran
-	if err := config.DB.First(&mp, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&mp, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Mata pelajaran tidak ditemukan")
 		return
 	}
 	utils.ResponseOK(c, "Detail mata pelajaran", mp)
 }
 
-// CreateMataPelajaran godoc
-// @Summary Buat mata pelajaran baru
-// @Tags Mata Pelajaran
-// @Security BearerAuth
-// @Router /mata-pelajaran [post]
 func CreateMataPelajaran(c *gin.Context) {
 	var req struct {
-		Kode string  `json:"kode" binding:"required,max=20"`
-		Nama string  `json:"nama" binding:"required,max=100"`
-		KKM  float64 `json:"kkm"`
+		Kode string   `json:"kode" binding:"required,max=20"`
+		Nama string   `json:"nama" binding:"required,max=100"`
+		KKM  *float64 `json:"kkm" binding:"omitempty,min=0,max=100"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
 		return
 	}
 
+	kode := strings.TrimSpace(strings.ToUpper(req.Kode))
 	var existing models.MataPelajaran
-	if err := config.DB.Where("kode = ?", req.Kode).First(&existing).Error; err == nil {
+	if err := config.DB.Where("kode = ?", kode).First(&existing).Error; err == nil {
 		utils.ResponseBadRequest(c, "Kode mata pelajaran sudah digunakan", nil)
 		return
 	}
 
-	if req.KKM == 0 {
-		req.KKM = 75 // default KKM
+	kkm := 75.0
+	if req.KKM != nil {
+		kkm = *req.KKM
 	}
 
-	mp := models.MataPelajaran{Kode: req.Kode, Nama: req.Nama, KKM: req.KKM}
-	config.DB.Create(&mp)
+	mp := models.MataPelajaran{Kode: kode, Nama: strings.TrimSpace(req.Nama), KKM: kkm}
+	if err := config.DB.Create(&mp).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat mata pelajaran")
+		return
+	}
 	utils.ResponseCreated(c, "Mata pelajaran berhasil dibuat", mp)
 }
 
-// UpdateMataPelajaran godoc
-// @Summary Update mata pelajaran
-// @Tags Mata Pelajaran
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /mata-pelajaran/{id} [put]
 func UpdateMataPelajaran(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var mp models.MataPelajaran
-	if err := config.DB.First(&mp, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&mp, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Mata pelajaran tidak ditemukan")
 		return
 	}
 
 	var req struct {
-		Kode string  `json:"kode"`
-		Nama string  `json:"nama"`
-		KKM  float64 `json:"kkm"`
+		Kode string   `json:"kode" binding:"omitempty,max=20"`
+		Nama string   `json:"nama" binding:"omitempty,max=100"`
+		KKM  *float64 `json:"kkm" binding:"omitempty,min=0,max=100"`
 	}
-	c.ShouldBindJSON(&req)
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
+		return
+	}
 
 	if req.Kode != "" {
-		mp.Kode = req.Kode
+		kode := strings.TrimSpace(strings.ToUpper(req.Kode))
+		var existing models.MataPelajaran
+		if err := config.DB.Where("kode = ? AND id != ?", kode, mp.ID).First(&existing).Error; err == nil {
+			utils.ResponseBadRequest(c, "Kode mata pelajaran sudah digunakan", nil)
+			return
+		}
+		mp.Kode = kode
 	}
 	if req.Nama != "" {
-		mp.Nama = req.Nama
+		mp.Nama = strings.TrimSpace(req.Nama)
 	}
-	if req.KKM > 0 {
-		mp.KKM = req.KKM
+	if req.KKM != nil {
+		mp.KKM = *req.KKM
 	}
 
-	config.DB.Save(&mp)
+	if err := config.DB.Save(&mp).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengupdate mata pelajaran")
+		return
+	}
 	utils.ResponseOK(c, "Mata pelajaran berhasil diupdate", mp)
 }
 
-// DeleteMataPelajaran godoc
-// @Summary Hapus mata pelajaran
-// @Tags Mata Pelajaran
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /mata-pelajaran/{id} [delete]
 func DeleteMataPelajaran(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var mp models.MataPelajaran
-	if err := config.DB.First(&mp, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&mp, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Mata pelajaran tidak ditemukan")
 		return
 	}
 
-	var count int64
-	config.DB.Model(&models.Jadwal{}).Where("mata_pelajaran_id = ?", mp.ID).Count(&count)
-	if count > 0 {
-		utils.ResponseBadRequest(c, "Mata pelajaran masih digunakan di jadwal", nil)
+	var jadwalCount, nilaiCount int64
+	config.DB.Model(&models.Jadwal{}).Where("mata_pelajaran_id = ?", mp.ID).Count(&jadwalCount)
+	config.DB.Model(&models.Nilai{}).Where("mata_pelajaran_id = ?", mp.ID).Count(&nilaiCount)
+	if jadwalCount > 0 || nilaiCount > 0 {
+		utils.ResponseBadRequest(c, "Mata pelajaran masih digunakan di jadwal atau nilai", nil)
 		return
 	}
 
-	config.DB.Delete(&mp)
+	if err := config.DB.Delete(&mp).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus mata pelajaran")
+		return
+	}
 	utils.ResponseOK(c, "Mata pelajaran berhasil dihapus", nil)
 }

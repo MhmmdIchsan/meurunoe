@@ -1,11 +1,10 @@
 package controllers
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
-	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -15,50 +14,42 @@ import (
 	"sim-sekolah/utils"
 )
 
-// GetOrangTua godoc
-// @Summary Daftar semua orang tua
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Param page query int false "Halaman"
-// @Param limit query int false "Limit"
-// @Param search query string false "Cari nama"
-// @Router /orang-tua [get]
 func GetOrangTua(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "100"))
-	search := c.Query("search")
-
-	if page < 1 {
-		page = 1
-	}
+	page, limit, offset := utils.ParsePagination(c, 20, 100)
+	search := strings.TrimSpace(c.Query("search"))
 
 	query := config.DB.Model(&models.OrangTua{}).
 		Preload("User").
-		Preload("Anak").              // ← TAMBAH INI
-		Preload("Anak.Siswa.Kelas")   // ← TAMBAH INI
+		Preload("Anak").
+		Preload("Anak.Siswa.Kelas")
 
 	if search != "" {
 		query = query.Where("nama ILIKE ?", "%"+search+"%")
 	}
 
 	var total int64
-	query.Count(&total)
+	if err := query.Count(&total).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghitung data orang tua")
+		return
+	}
 
 	var list []models.OrangTua
-	query.Offset((page - 1) * limit).Limit(limit).Order("nama ASC").Find(&list)
+	if err := query.Offset(offset).Limit(limit).Order("nama ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data orang tua")
+		return
+	}
 
 	utils.ResponsePaginated(c, "Daftar orang tua", list, page, limit, total)
 }
 
-// GetOrangTuaByID godoc
-// @Summary Detail orang tua beserta daftar anak
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /orang-tua/{id} [get]
 func GetOrangTuaByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var ot models.OrangTua
-	if err := config.DB.Preload("User").Preload("Anak.Siswa.Kelas.Jurusan").First(&ot, c.Param("id")).Error; err != nil {
+	if err := config.DB.Preload("User").Preload("Anak.Siswa.Kelas.Jurusan").First(&ot, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Data orang tua tidak ditemukan")
 		return
 	}
@@ -66,46 +57,40 @@ func GetOrangTuaByID(c *gin.Context) {
 	utils.ResponseOK(c, "Detail orang tua", ot)
 }
 
-// GetAnakByOrangTuaID - ENDPOINT BARU
-// @Summary Daftar anak dari orang tua tertentu (by ID)
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Param id path int true "ID Orang Tua"
-// @Router /orang-tua/{id}/siswa [get]
 func GetAnakByOrangTuaID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var ot models.OrangTua
-	if err := config.DB.First(&ot, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&ot, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Orang tua tidak ditemukan")
 		return
 	}
 
 	var anakList []models.OrangTuaSiswa
-	config.DB.
+	if err := config.DB.
 		Preload("Siswa.Kelas.Jurusan").
 		Where("orang_tua_id = ?", ot.ID).
-		Find(&anakList)
+		Find(&anakList).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil daftar anak")
+		return
+	}
 
 	utils.ResponseOK(c, "Daftar anak", gin.H{
 		"anak": anakList,
 	})
 }
 
-// CreateOrangTua godoc
-// @Summary Daftarkan orang tua baru beserta akun login
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Router /orang-tua [post]
 func CreateOrangTua(c *gin.Context) {
 	var req struct {
-		// Opsional: gunakan user yang sudah ada
-		UserID *uint `json:"user_id"`
-		// Akun login — wajib jika UserID tidak diisi
-		Email    string `json:"email" binding:"omitempty,email"`
-		Password string `json:"password"`
-		// Data orang tua
+		UserID    *uint  `json:"user_id"`
+		Email     string `json:"email" binding:"omitempty,email"`
+		Password  string `json:"password" binding:"omitempty,min=8"`
 		Nama      string `json:"nama" binding:"required,min=3,max=100"`
-		Telepon   string `json:"telepon"`
-		Pekerjaan string `json:"pekerjaan"`
+		Telepon   string `json:"telepon" binding:"max=20"`
+		Pekerjaan string `json:"pekerjaan" binding:"max=100"`
 		Alamat    string `json:"alamat"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -113,9 +98,8 @@ func CreateOrangTua(c *gin.Context) {
 		return
 	}
 
-	// Validasi: user_id atau email+password harus diisi
-	if req.UserID == nil && (req.Email == "" || req.Password == "") {
-		utils.ResponseBadRequest(c, "Email & password wajib diisi, atau pilih user yang sudah ada", nil)
+	if req.UserID == nil && (strings.TrimSpace(req.Email) == "" || req.Password == "") {
+		utils.ResponseBadRequest(c, "Email & password (min 8 karakter) wajib diisi, atau pilih user yang sudah ada", nil)
 		return
 	}
 
@@ -128,9 +112,10 @@ func CreateOrangTua(c *gin.Context) {
 	var ot models.OrangTua
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		var userID uint
+		nama := strings.TrimSpace(req.Nama)
+		email := strings.TrimSpace(strings.ToLower(req.Email))
 
 		if req.UserID != nil {
-			// ── Pakai user yang sudah ada ──
 			var user models.User
 			if err := tx.Preload("Role").First(&user, *req.UserID).Error; err != nil {
 				return fmt.Errorf("user tidak ditemukan")
@@ -143,27 +128,32 @@ func CreateOrangTua(c *gin.Context) {
 				return fmt.Errorf("user ini sudah memiliki data orang tua")
 			}
 			updates := map[string]interface{}{}
-			if req.Nama != "" {
-				updates["nama"] = req.Nama
+			if nama != "" {
+				updates["nama"] = nama
 			}
-			if req.Email != "" {
-				updates["email"] = req.Email
+			if email != "" && email != strings.ToLower(user.Email) {
+				var existingEmail models.User
+				if err := tx.Unscoped().Where("LOWER(email) = ? AND id != ?", email, user.ID).First(&existingEmail).Error; err == nil {
+					return fmt.Errorf("email sudah digunakan")
+				}
+				updates["email"] = email
 			}
 			if len(updates) > 0 {
-				tx.Model(&user).Updates(updates)
+				if err := tx.Model(&user).Updates(updates).Error; err != nil {
+					return err
+				}
 			}
 			userID = user.ID
 		} else {
-			// ── Buat user baru ──
 			var count int64
-			tx.Model(&models.User{}).Where("email = ?", req.Email).Count(&count)
+			tx.Unscoped().Model(&models.User{}).Where("LOWER(email) = ?", email).Count(&count)
 			if count > 0 {
 				return fmt.Errorf("email sudah digunakan")
 			}
 			user := models.User{
 				RoleID:   roleOT.ID,
-				Nama:     req.Nama,
-				Email:    req.Email,
+				Nama:     nama,
+				Email:    email,
 				Password: req.Password,
 				IsActive: true,
 			}
@@ -175,10 +165,10 @@ func CreateOrangTua(c *gin.Context) {
 
 		ot = models.OrangTua{
 			UserID:    userID,
-			Nama:      req.Nama,
-			Telepon:   req.Telepon,
-			Pekerjaan: req.Pekerjaan,
-			Alamat:    req.Alamat,
+			Nama:      nama,
+			Telepon:   strings.TrimSpace(req.Telepon),
+			Pekerjaan: strings.TrimSpace(req.Pekerjaan),
+			Alamat:    strings.TrimSpace(req.Alamat),
 		}
 		return tx.Create(&ot).Error
 	})
@@ -188,104 +178,122 @@ func CreateOrangTua(c *gin.Context) {
 		return
 	}
 
+	middlewares.SetAuditEntityID(c, ot.ID)
 	config.DB.Preload("User").First(&ot, ot.ID)
 	utils.ResponseCreated(c, "Orang tua berhasil didaftarkan", ot)
 }
 
-// UpdateOrangTua godoc
-// @Summary Update data orang tua
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /orang-tua/{id} [put]
 func UpdateOrangTua(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var ot models.OrangTua
-	if err := config.DB.First(&ot, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&ot, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Data orang tua tidak ditemukan")
 		return
 	}
 
 	var req struct {
-		Nama      string `json:"nama" binding:"omitempty,min=3,max=100"`
-		Telepon   string `json:"telepon"`
-		Pekerjaan string `json:"pekerjaan"` // ← TAMBAH INI
-		Alamat    string `json:"alamat"`
-		Email     string `json:"email" binding:"omitempty,email"`
-		IsActive  *bool  `json:"is_active"`
+		Nama      string  `json:"nama" binding:"omitempty,min=3,max=100"`
+		Telepon   *string `json:"telepon" binding:"omitempty,max=20"`
+		Pekerjaan *string `json:"pekerjaan" binding:"omitempty,max=100"`
+		Alamat    *string `json:"alamat"`
+		Email     string  `json:"email" binding:"omitempty,email"`
+		IsActive  *bool   `json:"is_active"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
 		return
 	}
 
-	config.DB.Transaction(func(tx *gorm.DB) error {
+	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		otUpdates := map[string]interface{}{}
 		if req.Nama != "" {
-			otUpdates["nama"] = req.Nama
+			otUpdates["nama"] = strings.TrimSpace(req.Nama)
 		}
-		if req.Telepon != "" {
-			otUpdates["telepon"] = req.Telepon
+		if req.Telepon != nil {
+			otUpdates["telepon"] = strings.TrimSpace(*req.Telepon)
 		}
-		if req.Pekerjaan != "" {
-			otUpdates["pekerjaan"] = req.Pekerjaan // ← TAMBAH INI
+		if req.Pekerjaan != nil {
+			otUpdates["pekerjaan"] = strings.TrimSpace(*req.Pekerjaan)
 		}
-		if req.Alamat != "" {
-			otUpdates["alamat"] = req.Alamat
+		if req.Alamat != nil {
+			otUpdates["alamat"] = strings.TrimSpace(*req.Alamat)
 		}
 		if len(otUpdates) > 0 {
-			tx.Model(&ot).Updates(otUpdates)
+			if err := tx.Model(&ot).Updates(otUpdates).Error; err != nil {
+				return err
+			}
 		}
 
 		userUpdates := map[string]interface{}{}
 		if req.Nama != "" {
-			userUpdates["nama"] = req.Nama
+			userUpdates["nama"] = strings.TrimSpace(req.Nama)
 		}
 		if req.Email != "" {
-			userUpdates["email"] = req.Email
+			email := strings.TrimSpace(strings.ToLower(req.Email))
+			var existing models.User
+			if err := tx.Unscoped().Where("LOWER(email) = ? AND id != ?", email, ot.UserID).First(&existing).Error; err == nil {
+				return fmt.Errorf("email sudah digunakan user lain")
+			}
+			userUpdates["email"] = email
 		}
 		if req.IsActive != nil {
 			userUpdates["is_active"] = *req.IsActive
 		}
 		if len(userUpdates) > 0 {
-			tx.Model(&models.User{}).Where("id = ?", ot.UserID).Updates(userUpdates)
+			return tx.Model(&models.User{}).Where("id = ?", ot.UserID).Updates(userUpdates).Error
 		}
 		return nil
 	})
 
+	if err != nil {
+		utils.ResponseBadRequest(c, err.Error(), nil)
+		return
+	}
+
+	middlewares.SetAuditEntityID(c, ot.ID)
 	config.DB.Preload("User").First(&ot, ot.ID)
 	utils.ResponseOK(c, "Data orang tua berhasil diupdate", ot)
 }
 
-// DeleteOrangTua godoc
-// @Summary Hapus orang tua (soft delete)
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /orang-tua/{id} [delete]
 func DeleteOrangTua(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var ot models.OrangTua
-	if err := config.DB.First(&ot, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&ot, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Data orang tua tidak ditemukan")
 		return
 	}
 
-	config.DB.Transaction(func(tx *gorm.DB) error {
-		tx.Where("orang_tua_id = ?", ot.ID).Delete(&models.OrangTuaSiswa{})
-		tx.Delete(&ot)
-		tx.Model(&models.User{}).Where("id = ?", ot.UserID).Update("is_active", false)
-		return nil
-	})
+	if err := config.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("orang_tua_id = ?", ot.ID).Delete(&models.OrangTuaSiswa{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&ot).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.User{}).Where("id = ?", ot.UserID).Update("is_active", false).Error
+	}); err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus data orang tua")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, ot.ID)
 	utils.ResponseOK(c, "Data orang tua berhasil dihapus", nil)
 }
 
-// GetAnakByOrangTua godoc
-// @Summary Daftar anak dari orang tua yang sedang login
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Router /orang-tua/saya/anak [get]
 func GetAnakByOrangTua(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
+	if claims == nil {
+		utils.ResponseUnauthorized(c, "Tidak terautentikasi")
+		return
+	}
 
 	var ot models.OrangTua
 	if err := config.DB.Where("user_id = ?", claims.UserID).First(&ot).Error; err != nil {
@@ -298,16 +306,20 @@ func GetAnakByOrangTua(c *gin.Context) {
 		Preload("Siswa.Kelas.Jurusan").
 		Preload("Siswa.User").
 		Where("orang_tua_id = ?", ot.ID).
+		Order("id ASC").
 		Find(&anakList)
 
-	// Format response untuk frontend
-	var siswaList []map[string]interface{}
+	siswaList := make([]map[string]interface{}, 0, len(anakList))
 	for _, anak := range anakList {
+		if anak.Siswa.ID == 0 {
+			continue
+		}
 		siswaList = append(siswaList, map[string]interface{}{
-			"id":    anak.Siswa.ID,
-			"nama":  anak.Siswa.Nama,
-			"nisn":  anak.Siswa.NISN,
-			"kelas": anak.Siswa.Kelas,
+			"id":       anak.Siswa.ID,
+			"nama":     anak.Siswa.Nama,
+			"nisn":     anak.Siswa.NISN,
+			"hubungan": anak.Hubungan,
+			"kelas":    anak.Siswa.Kelas,
 		})
 	}
 
@@ -316,73 +328,118 @@ func GetAnakByOrangTua(c *gin.Context) {
 	})
 }
 
-// AssignSiswa godoc
-// @Summary Assign siswa ke orang tua dengan hubungan
-// @Tags Orang Tua
-// @Security BearerAuth
-// @Router /orang-tua/{id}/assign-siswa [post]
+func normalizeHubungan(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", "wali":
+		return "Wali", true
+	case "ayah":
+		return "Ayah", true
+	case "ibu":
+		return "Ibu", true
+	default:
+		return "", false
+	}
+}
+
 func AssignSiswa(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var ot models.OrangTua
-	if err := config.DB.First(&ot, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&ot, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Orang tua tidak ditemukan")
 		return
 	}
 
-	// Read body
-	bodyBytes, _ := io.ReadAll(c.Request.Body)
-	c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
+	// Batasi pembacaan body (maks 1 MB)
+	bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, 1<<20))
+	if err != nil {
+		utils.ResponseBadRequest(c, "Gagal membaca request body", nil)
+		return
+	}
 
-	// Try new format first
-	var reqNew struct {
-		Assignments []struct {
+	var rawPayload struct {
+		Assignments *[]struct {
 			SiswaID  uint   `json:"siswa_id"`
 			Hubungan string `json:"hubungan"`
 		} `json:"assignments"`
+		SiswaIDs *[]uint `json:"siswa_ids"`
+	}
+	if err := json.Unmarshal(bodyBytes, &rawPayload); err != nil {
+		utils.ResponseBadRequest(c, "Format JSON tidak valid", err.Error())
+		return
+	}
+	if rawPayload.Assignments == nil && rawPayload.SiswaIDs == nil {
+		utils.ResponseBadRequest(c, "Field assignments atau siswa_ids wajib dikirim", nil)
+		return
 	}
 
-	// Try old format
-	var reqOld struct {
-		SiswaIDs []uint `json:"siswa_ids"`
-	}
+	seen := map[uint]bool{}
+	siswaAssignments := make([]models.OrangTuaSiswa, 0)
 
-	var siswaAssignments []models.OrangTuaSiswa
-
-	// Parse new format
-	if err := json.Unmarshal(bodyBytes, &reqNew); err == nil && len(reqNew.Assignments) > 0 {
-		for _, assign := range reqNew.Assignments {
-			hubungan := assign.Hubungan
-			if hubungan == "" {
-				hubungan = "wali"
+	if rawPayload.Assignments != nil {
+		for _, assign := range *rawPayload.Assignments {
+			if assign.SiswaID == 0 || seen[assign.SiswaID] {
+				continue
 			}
+			hub, valid := normalizeHubungan(assign.Hubungan)
+			if !valid {
+				utils.ResponseBadRequest(c, "Hubungan harus berupa Ayah, Ibu, atau Wali", nil)
+				return
+			}
+			seen[assign.SiswaID] = true
 			siswaAssignments = append(siswaAssignments, models.OrangTuaSiswa{
 				OrangTuaID: ot.ID,
 				SiswaID:    assign.SiswaID,
-				Hubungan:   hubungan,
+				Hubungan:   hub,
 			})
 		}
-	} else {
-		// Fallback to old format
-		if err := json.Unmarshal(bodyBytes, &reqOld); err != nil || len(reqOld.SiswaIDs) == 0 {
-			utils.ResponseBadRequest(c, "Validasi gagal", "siswa_ids atau assignments required")
-			return
-		}
-		for _, siswaID := range reqOld.SiswaIDs {
+	} else if rawPayload.SiswaIDs != nil {
+		for _, siswaID := range *rawPayload.SiswaIDs {
+			if siswaID == 0 || seen[siswaID] {
+				continue
+			}
+			seen[siswaID] = true
 			siswaAssignments = append(siswaAssignments, models.OrangTuaSiswa{
 				OrangTuaID: ot.ID,
 				SiswaID:    siswaID,
-				Hubungan:   "wali",
+				Hubungan:   "Wali",
 			})
 		}
 	}
 
-	config.DB.Transaction(func(tx *gorm.DB) error {
-		tx.Where("orang_tua_id = ?", ot.ID).Delete(&models.OrangTuaSiswa{})
-		for _, assign := range siswaAssignments {
-			tx.Create(&assign)
+	// Validasi semua siswa_id benar-benar ada
+	if len(siswaAssignments) > 0 {
+		ids := make([]uint, 0, len(siswaAssignments))
+		for _, a := range siswaAssignments {
+			ids = append(ids, a.SiswaID)
+		}
+		var count int64
+		config.DB.Model(&models.Siswa{}).Where("id IN ?", ids).Count(&count)
+		if int(count) != len(ids) {
+			utils.ResponseBadRequest(c, "Terdapat siswa_id yang tidak ditemukan", nil)
+			return
+		}
+	}
+
+	if err := config.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Where("orang_tua_id = ?", ot.ID).Delete(&models.OrangTuaSiswa{}).Error; err != nil {
+			return err
+		}
+		for i := range siswaAssignments {
+			if err := tx.Create(&siswaAssignments[i]).Error; err != nil {
+				return err
+			}
 		}
 		return nil
-	})
+	}); err != nil {
+		utils.ResponseInternalError(c, "Gagal menyimpan relasi siswa")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, ot.ID)
 	utils.ResponseOK(c, "Siswa berhasil di-assign", gin.H{
 		"total": len(siswaAssignments),
 	})

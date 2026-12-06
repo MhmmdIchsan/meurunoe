@@ -387,7 +387,7 @@ const fetchData = async () => {
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus Kelas"
-        message={`Yakin ingin menghapus kelas "${deleteTarget?.nama}"?\\nSeluruh data yang terkait dengan kelas ini akan terpengaruh.`}
+        message={`Yakin ingin menghapus kelas "${deleteTarget?.nama}"?\nSeluruh data yang terkait dengan kelas ini akan terpengaruh.`}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}

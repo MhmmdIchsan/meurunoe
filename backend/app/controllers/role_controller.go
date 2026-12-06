@@ -1,18 +1,23 @@
 package controllers
 
 import (
+	"strings"
+
 	"github.com/gin-gonic/gin"
 	"sim-sekolah/app/models"
 	"sim-sekolah/config"
 	"sim-sekolah/utils"
 )
 
-// GetRoles godoc
-// @Summary Daftar semua role
-// @Tags Roles
-// @Security BearerAuth
-// @Produce json
-// @Router /roles [get]
+var coreSystemRoles = map[string]bool{
+	models.RoleAdmin:         true,
+	models.RoleKepalaSekolah: true,
+	models.RoleGuru:          true,
+	models.RoleWaliKelas:     true,
+	models.RoleSiswa:         true,
+	models.RoleOrangTua:      true,
+}
+
 func GetRoles(c *gin.Context) {
 	var roles []models.Role
 	if err := config.DB.Order("id ASC").Find(&roles).Error; err != nil {
@@ -22,15 +27,12 @@ func GetRoles(c *gin.Context) {
 	utils.ResponseOK(c, "Daftar role", roles)
 }
 
-// GetRoleByID godoc
-// @Summary Detail role
-// @Tags Roles
-// @Security BearerAuth
-// @Produce json
-// @Param id path int true "Role ID"
-// @Router /roles/{id} [get]
 func GetRoleByID(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var role models.Role
 	if err := config.DB.First(&role, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Role tidak ditemukan")
@@ -39,13 +41,6 @@ func GetRoleByID(c *gin.Context) {
 	utils.ResponseOK(c, "Detail role", role)
 }
 
-// CreateRole godoc
-// @Summary Buat role baru
-// @Tags Roles
-// @Security BearerAuth
-// @Accept json
-// @Produce json
-// @Router /roles [post]
 func CreateRole(c *gin.Context) {
 	var req struct {
 		Nama      string `json:"nama" binding:"required,min=3,max=50"`
@@ -56,14 +51,15 @@ func CreateRole(c *gin.Context) {
 		return
 	}
 
-	// Cek nama sudah ada
+	nama := strings.TrimSpace(strings.ToLower(req.Nama))
+
 	var existing models.Role
-	if err := config.DB.Where("nama = ?", req.Nama).First(&existing).Error; err == nil {
+	if err := config.DB.Where("nama = ?", nama).First(&existing).Error; err == nil {
 		utils.ResponseBadRequest(c, "Nama role sudah digunakan", nil)
 		return
 	}
 
-	role := models.Role{Nama: req.Nama, Deskripsi: req.Deskripsi}
+	role := models.Role{Nama: nama, Deskripsi: strings.TrimSpace(req.Deskripsi)}
 	if err := config.DB.Create(&role).Error; err != nil {
 		utils.ResponseInternalError(c, "Gagal membuat role")
 		return
@@ -72,16 +68,12 @@ func CreateRole(c *gin.Context) {
 	utils.ResponseCreated(c, "Role berhasil dibuat", role)
 }
 
-// UpdateRole godoc
-// @Summary Update role
-// @Tags Roles
-// @Security BearerAuth
-// @Accept json
-// @Produce json
-// @Param id path int true "Role ID"
-// @Router /roles/{id} [put]
 func UpdateRole(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var role models.Role
 	if err := config.DB.First(&role, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Role tidak ditemukan")
@@ -89,8 +81,8 @@ func UpdateRole(c *gin.Context) {
 	}
 
 	var req struct {
-		Nama      string `json:"nama" binding:"omitempty,min=3,max=50"`
-		Deskripsi string `json:"deskripsi"`
+		Nama      string  `json:"nama" binding:"omitempty,min=3,max=50"`
+		Deskripsi *string `json:"deskripsi" binding:"omitempty,max=255"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
@@ -98,9 +90,23 @@ func UpdateRole(c *gin.Context) {
 	}
 
 	if req.Nama != "" {
-		role.Nama = req.Nama
+		newNama := strings.TrimSpace(strings.ToLower(req.Nama))
+		if coreSystemRoles[role.Nama] && newNama != role.Nama {
+			utils.ResponseBadRequest(c, "Nama role bawaan sistem tidak dapat diubah", nil)
+			return
+		}
+		if newNama != role.Nama {
+			var existing models.Role
+			if err := config.DB.Where("nama = ? AND id != ?", newNama, role.ID).First(&existing).Error; err == nil {
+				utils.ResponseBadRequest(c, "Nama role sudah digunakan", nil)
+				return
+			}
+			role.Nama = newNama
+		}
 	}
-	role.Deskripsi = req.Deskripsi
+	if req.Deskripsi != nil {
+		role.Deskripsi = strings.TrimSpace(*req.Deskripsi)
+	}
 
 	if err := config.DB.Save(&role).Error; err != nil {
 		utils.ResponseInternalError(c, "Gagal mengupdate role")
@@ -110,24 +116,25 @@ func UpdateRole(c *gin.Context) {
 	utils.ResponseOK(c, "Role berhasil diupdate", role)
 }
 
-// DeleteRole godoc
-// @Summary Hapus role
-// @Tags Roles
-// @Security BearerAuth
-// @Produce json
-// @Param id path int true "Role ID"
-// @Router /roles/{id} [delete]
 func DeleteRole(c *gin.Context) {
-	id := c.Param("id")
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var role models.Role
 	if err := config.DB.First(&role, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Role tidak ditemukan")
 		return
 	}
 
-	// Cek apakah role masih dipakai user
+	if coreSystemRoles[role.Nama] {
+		utils.ResponseBadRequest(c, "Role bawaan sistem tidak dapat dihapus", nil)
+		return
+	}
+
 	var count int64
-	config.DB.Model(&models.User{}).Where("role_id = ?", id).Count(&count)
+	config.DB.Model(&models.User{}).Where("role_id = ?", role.ID).Count(&count)
 	if count > 0 {
 		utils.ResponseBadRequest(c, "Role masih digunakan oleh user, tidak bisa dihapus", nil)
 		return

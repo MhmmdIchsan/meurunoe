@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useAuth, extractRole } from '../../context/AuthContext';
 import { guruService } from '../../services/guruService';
 import { userService } from '../../services/userService';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
@@ -40,6 +41,8 @@ const initials = (nama) =>
 const ROLE_GURU_ID = 3;
 
 export default function GuruList() {
+  const { user } = useAuth();
+  const isAdmin = extractRole(user) === 'admin';
   const [guru, setGuru]           = useState([]);
   const [loading, setLoading]     = useState(true);
   const [saving, setSaving]       = useState(false);
@@ -59,7 +62,7 @@ const [search, setSearch]       = useState('');
   async function fetchGuru() {
     setLoading(true);
     try {
-      const res = await guruService.getAll();
+      const res = await guruService.getAll({ page: 1, limit: 100 });
       const raw = res.data;
       setGuru(Array.isArray(raw) ? raw : (raw?.data || []));
     } catch (e) {
@@ -106,7 +109,7 @@ const [search, setSearch]       = useState('');
       fetchGuru();
     } catch (e) {
       setDeleteTarget(null);
-      alert('Gagal hapus: ' + (e.response?.data?.message || e.message));
+      setErrMsg('Gagal hapus: ' + (e.response?.data?.message || e.message));
     } finally {
       setDeleting(false);
     }
@@ -198,12 +201,14 @@ const [search, setSearch]       = useState('');
         title="Data Guru"
         subtitle={`Kelola data pendidik & staf pengajar • ${guru.length} guru terdaftar`}
       >
-        <button
-          onClick={openAdd}
-          className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:from-purple-500 hover:to-pink-400 text-white font-bold text-sm shadow-md shadow-purple-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
-        >
-          ➕ Tambah Guru
-        </button>
+        {isAdmin && (
+          <button
+            onClick={openAdd}
+            className="px-5 py-3 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 hover:from-purple-500 hover:to-pink-400 text-white font-bold text-sm shadow-md shadow-purple-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200"
+          >
+            ➕ Tambah Guru
+          </button>
+        )}
       </PageHeader>
 
       {/* Stat Cards */}
@@ -298,20 +303,24 @@ const [search, setSearch]       = useState('');
                   <td className="px-6 py-4 font-semibold text-slate-600 dark:text-slate-300">{item.user?.email || '-'}</td>
                   <td className="px-6 py-4 font-mono text-sm text-slate-700 dark:text-slate-300">{item.telepon || '-'}</td>
                   <td className="px-6 py-4">
-                    <div className="flex justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
-                      <button
-                        onClick={() => openEdit(item)}
-                        className="px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors"
-                      >
-                        ✏️ Edit
-                      </button>
-                      <button
-                        onClick={() => setDeleteTarget(item)}
-                        className="px-3 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
-                      >
-                        🗑️ Hapus
-                      </button>
-                    </div>
+                    {isAdmin ? (
+                      <div className="flex justify-end gap-2 opacity-100 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity">
+                        <button
+                          onClick={() => openEdit(item)}
+                          className="px-3 py-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-indigo-600 dark:text-indigo-400 text-xs font-bold transition-colors"
+                        >
+                          ✏️ Edit
+                        </button>
+                        <button
+                          onClick={() => setDeleteTarget(item)}
+                          className="px-3 py-1.5 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/30 text-rose-600 dark:text-rose-400 text-xs font-bold transition-colors"
+                        >
+                          🗑️ Hapus
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="text-xs text-slate-400 dark:text-slate-500">Read-only</span>
+                    )}
                   </td>
                 </tr>
               ))}
@@ -426,7 +435,7 @@ const [search, setSearch]       = useState('');
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus Data Guru"
-        message={`Yakin ingin menghapus data guru "${deleteTarget?.nama}"?\\nTindakan ini tidak dapat dibatalkan.`}
+        message={`Yakin ingin menghapus data guru "${deleteTarget?.nama}"?\nTindakan ini tidak dapat dibatalkan.`}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}

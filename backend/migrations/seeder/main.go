@@ -11,6 +11,7 @@ import (
 func main() {
 	config.LoadEnv()
 	config.ConnectDB()
+	config.MigrateDB()
 
 	log.Println("🌱 Mulai seeding database...")
 

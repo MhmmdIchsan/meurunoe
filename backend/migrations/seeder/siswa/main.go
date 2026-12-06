@@ -3,14 +3,20 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 
+	"gorm.io/gorm"
 	"sim-sekolah/app/models"
 	"sim-sekolah/config"
 )
 
 func main() {
 	config.LoadEnv()
+	if os.Getenv("APP_ENV") == "production" && os.Getenv("ALLOW_PROD_SEED") != "true" {
+		log.Fatal("❌ Seeder dummy siswa tidak boleh dijalankan di production (set ALLOW_PROD_SEED=true jika benar-benar diperlukan)")
+	}
 	config.ConnectDB()
+	config.MigrateDB()
 
 	log.Println("🌱 Mulai seeding data siswa...")
 
@@ -134,29 +140,32 @@ func seedSiswa() {
 			kelasID = &kelasList[s.KelasIndex].ID
 		}
 
-		// Buat user + siswa
-		user := models.User{
-			RoleID:   roleSiswa.ID,
-			Nama:     s.Nama,
-			Email:    s.Email,
-			Password: s.Password,
-			IsActive: true,
-		}
-		if err := config.DB.Create(&user).Error; err != nil {
-			log.Printf("❌ Gagal membuat user %s: %v", s.Email, err)
-			continue
-		}
+		// Buat user + siswa dalam transaksi
+		nis := s.NIS
+		err := config.DB.Transaction(func(tx *gorm.DB) error {
+			user := models.User{
+				RoleID:   roleSiswa.ID,
+				Nama:     s.Nama,
+				Email:    s.Email,
+				Password: s.Password,
+				IsActive: true,
+			}
+			if err := tx.Create(&user).Error; err != nil {
+				return err
+			}
 
-		siswa := models.Siswa{
-			UserID:       user.ID,
-			NISN:         s.NISN,
-			NIS:          s.NIS,
-			Nama:         s.Nama,
-			JenisKelamin: s.JenisKelamin,
-			Alamat:       s.Alamat,
-			KelasID:      kelasID,
-		}
-		if err := config.DB.Create(&siswa).Error; err != nil {
+			siswa := models.Siswa{
+				UserID:       user.ID,
+				NISN:         s.NISN,
+				NIS:          &nis,
+				Nama:         s.Nama,
+				JenisKelamin: s.JenisKelamin,
+				Alamat:       s.Alamat,
+				KelasID:      kelasID,
+			}
+			return tx.Create(&siswa).Error
+		})
+		if err != nil {
 			log.Printf("❌ Gagal membuat siswa %s: %v", s.NISN, err)
 			continue
 		}

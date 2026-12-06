@@ -26,8 +26,8 @@ export const userService = {
     return response.data;
   },
 
-  changePassword: async (id, data) => {
-    const response = await api.put(`/users/${id}/password`, data);
+  getRoles: async () => {
+    const response = await api.get('/roles');
     return response.data;
-  }
+  },
 };

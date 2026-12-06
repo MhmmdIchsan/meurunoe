@@ -30,27 +30,27 @@ const [deleteTarget, setDeleteTarget] = useState(null);
   const [total, setTotal]         = useState(0);
   const [search, setSearch]       = useState('');
 
-  useEffect(() => { fetchAll(); }, [page]);
+  useEffect(() => { fetchAll(); }, [page, search]);
 
   async function fetchAll() {
     setLoading(true);
     try {
       const [rolesRes, usersRes] = await Promise.all([
-        api.get('/roles'),
-        userService.getAll({ page, limit: PAGE_SIZE, search: search || undefined }),
+        userService.getRoles(),
+        userService.getAll({ page, limit: PAGE_SIZE, search: search.trim() || undefined }),
       ]);
-      const rawRoles = rolesRes.data?.data || [];
+      const rawRoles = rolesRes.data || [];
       const rawUsers = usersRes.data;
+      const list = Array.isArray(rawUsers) ? rawUsers : (rawUsers?.data || []);
       setRoles(Array.isArray(rawRoles) ? rawRoles : []);
-      setUsers(Array.isArray(rawUsers) ? rawUsers : (rawUsers?.data || []));
+      setUsers(list);
 
-      // Simpan info pagination
       if (usersRes.pagination) {
         setTotalPages(usersRes.pagination.total_pages || 1);
         setTotal(usersRes.pagination.total || 0);
       } else {
         setTotalPages(1);
-        setTotal(users.length);
+        setTotal(list.length);
       }
     } catch (e) {
       setErrMsg('Gagal memuat data: ' + (e.response?.data?.message || e.message));
@@ -105,6 +105,9 @@ const [deleteTarget, setDeleteTarget] = useState(null);
           role_id:   Number(form.role_id),
           is_active: form.is_active,
         };
+        if (form.password && form.password.trim() !== '') {
+          payload.password = form.password.trim();
+        }
         await userService.update(selected.id, payload);
         setSuccess('User berhasil diperbarui');
       } else {
@@ -156,18 +159,20 @@ const [deleteTarget, setDeleteTarget] = useState(null);
 
   const ROLE_COLORS = {
     admin: 'bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 border-indigo-100 dark:border-indigo-900/40',
-    'kepala sekolah': 'bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border-purple-100 dark:border-purple-900/40',
+    kepala_sekolah: 'bg-purple-50 dark:bg-purple-950/40 text-purple-600 dark:text-purple-400 border-purple-100 dark:border-purple-900/40',
     guru: 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400 border-emerald-100 dark:border-emerald-900/40',
+    wali_kelas: 'bg-teal-50 dark:bg-teal-950/40 text-teal-600 dark:text-teal-400 border-teal-100 dark:border-teal-900/40',
     siswa: 'bg-amber-50 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400 border-amber-100 dark:border-amber-900/40',
-    'orang tua': 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/40',
+    orang_tua: 'bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400 border-rose-100 dark:border-rose-900/40',
   };
 
   const AVATAR_GRADS = {
     admin: 'from-indigo-600 to-purple-600',
-    'kepala sekolah': 'from-purple-500 to-fuchsia-600',
+    kepala_sekolah: 'from-purple-500 to-fuchsia-600',
     guru: 'from-emerald-500 to-teal-600',
+    wali_kelas: 'from-teal-500 to-cyan-600',
     siswa: 'from-amber-500 to-orange-600',
-    'orang tua': 'from-rose-500 to-red-500',
+    orang_tua: 'from-rose-500 to-red-500',
   };
 
   const roleBadge = (name) => {
@@ -437,7 +442,7 @@ const [deleteTarget, setDeleteTarget] = useState(null);
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus User"
-        message={`Yakin ingin menghapus akun ${deleteTarget?.nama || ''}?\\nAkun yang dihapus tidak dapat dikembalikan.`}
+        message={`Yakin ingin menghapus akun ${deleteTarget?.nama || ''}?\nAkun yang dihapus tidak dapat dikembalikan.`}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}

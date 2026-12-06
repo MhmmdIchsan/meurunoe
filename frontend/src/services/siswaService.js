@@ -21,13 +21,18 @@ export const siswaService = {
     return response.data;
   },
 
+  pindahKelas: async (id, data) => {
+    const response = await api.patch(`/siswa/${id}/pindah-kelas`, data);
+    return response.data;
+  },
+
   delete: async (id) => {
     const response = await api.delete(`/siswa/${id}`);
     return response.data;
   },
 
   getByKelas: async (kelasId) => {
-    const response = await api.get(`/siswa/kelas/${kelasId}`);
+    const response = await api.get(`/kelas/${kelasId}/siswa`);
     return response.data;
-  }
+  },
 };

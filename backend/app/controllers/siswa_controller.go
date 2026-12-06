@@ -2,11 +2,12 @@ package controllers
 
 import (
 	"fmt"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"sim-sekolah/app/middlewares"
 	"sim-sekolah/app/models"
 	"sim-sekolah/config"
 	"sim-sekolah/utils"
@@ -15,14 +16,11 @@ import (
 // ── DTOs ──────────────────────────────────────────────────────
 
 type CreateSiswaRequest struct {
-	// Opsional: gunakan user yang sudah ada
-	UserID *uint `json:"user_id"`
-	// Akun login — wajib jika UserID tidak diisi
-	Email    string `json:"email" binding:"omitempty,email"`
-	Password string `json:"password"`
-	// Data siswa
-	NISN         string `json:"nisn" binding:"required"`
-	NIS          string `json:"nis"`
+	UserID       *uint  `json:"user_id"`
+	Email        string `json:"email" binding:"omitempty,email"`
+	Password     string `json:"password" binding:"omitempty,min=8"`
+	NISN         string `json:"nisn" binding:"required,max=20"`
+	NIS          string `json:"nis" binding:"max=20"`
 	Nama         string `json:"nama" binding:"required,min=3,max=100"`
 	JenisKelamin string `json:"jenis_kelamin" binding:"oneof=L P ''"`
 	TanggalLahir string `json:"tanggal_lahir"` // format "2006-01-02"
@@ -31,36 +29,26 @@ type CreateSiswaRequest struct {
 }
 
 type UpdateSiswaRequest struct {
-	NISN         string `json:"nisn"`
-	NIS          string `json:"nis"`
-	Nama         string `json:"nama" binding:"omitempty,min=3,max=100"`
-	JenisKelamin string `json:"jenis_kelamin"`
-	TanggalLahir string `json:"tanggal_lahir"`
-	Alamat       string `json:"alamat"`
-	KelasID      *uint  `json:"kelas_id"`
-	Email        string `json:"email" binding:"omitempty,email"`
-	IsActive     *bool  `json:"is_active"`
+	NISN         string  `json:"nisn" binding:"omitempty,max=20"`
+	NIS          *string `json:"nis" binding:"omitempty,max=20"`
+	Nama         string  `json:"nama" binding:"omitempty,min=3,max=100"`
+	JenisKelamin string  `json:"jenis_kelamin" binding:"omitempty,oneof=L P"`
+	TanggalLahir string  `json:"tanggal_lahir"`
+	Alamat       *string `json:"alamat"`
+	KelasID      *uint   `json:"kelas_id"`
+	Email        string  `json:"email" binding:"omitempty,email"`
+	IsActive     *bool   `json:"is_active"`
 }
 
 // ── Handlers ──────────────────────────────────────────────────
 
-// GetSiswa godoc
-// @Summary Daftar semua siswa
-// @Tags Siswa
-// @Security BearerAuth
-// @Param page query int false "Halaman"
-// @Param limit query int false "Limit"
-// @Param search query string false "Cari nama/NISN/NIS"
-// @Param kelas_id query int false "Filter kelas"
-// @Router /siswa [get]
 func GetSiswa(c *gin.Context) {
-	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
-	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "15"))
-	search := c.Query("search")
-	kelasID := c.Query("kelas_id")
+	page, limit, offset := utils.ParsePagination(c, 15, 100)
+	search := strings.TrimSpace(c.Query("search"))
 
-	if page < 1 {
-		page = 1
+	kelasID, hasKelasID, ok := utils.ParseUintQuery(c, "kelas_id")
+	if !ok {
+		return
 	}
 
 	query := config.DB.Model(&models.Siswa{}).
@@ -71,51 +59,56 @@ func GetSiswa(c *gin.Context) {
 		query = query.Where("nama ILIKE ? OR nisn ILIKE ? OR nis ILIKE ?",
 			"%"+search+"%", "%"+search+"%", "%"+search+"%")
 	}
-	if kelasID != "" {
+	if hasKelasID {
 		query = query.Where("kelas_id = ?", kelasID)
 	}
 
 	var total int64
-	query.Count(&total)
+	if err := query.Count(&total).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghitung data siswa")
+		return
+	}
 
 	var list []models.Siswa
-	query.Offset((page - 1) * limit).Limit(limit).Order("nama ASC").Find(&list)
+	if err := query.Offset(offset).Limit(limit).Order("nama ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data siswa")
+		return
+	}
 
 	utils.ResponsePaginated(c, "Daftar siswa", list, page, limit, total)
 }
 
-// GetSiswaByID godoc
-// @Summary Detail siswa
-// @Tags Siswa
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /siswa/{id} [get]
 func GetSiswaByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
+	claims := middlewares.GetCurrentUser(c)
+	if !canAccessSiswaData(claims, id) {
+		utils.ResponseForbidden(c, "Anda tidak memiliki akses ke data siswa ini")
+		return
+	}
+
 	var siswa models.Siswa
 	if err := config.DB.
 		Preload("User").
 		Preload("Kelas.Jurusan").
 		Preload("Kelas.WaliKelas").
-		First(&siswa, c.Param("id")).Error; err != nil {
+		First(&siswa, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Siswa tidak ditemukan")
 		return
 	}
 
-	// Ambil data orang tua
 	var orangTuaList []models.OrangTuaSiswa
 	config.DB.Preload("OrangTua.User").Where("siswa_id = ?", siswa.ID).Find(&orangTuaList)
 
 	utils.ResponseOK(c, "Detail siswa", gin.H{
-		"siswa":      siswa,
-		"orang_tua":  orangTuaList,
+		"siswa":     siswa,
+		"orang_tua": orangTuaList,
 	})
 }
 
-// CreateSiswa godoc
-// @Summary Daftarkan siswa baru beserta akun login
-// @Tags Siswa
-// @Security BearerAuth
-// @Router /siswa [post]
 func CreateSiswa(c *gin.Context) {
 	var req CreateSiswaRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -123,30 +116,43 @@ func CreateSiswa(c *gin.Context) {
 		return
 	}
 
-	// Validasi: user_id atau email+password harus diisi
-	if req.UserID == nil && (req.Email == "" || req.Password == "") {
-		utils.ResponseBadRequest(c, "Email & password wajib diisi, atau pilih user yang sudah ada", nil)
+	if req.UserID == nil && (strings.TrimSpace(req.Email) == "" || req.Password == "") {
+		utils.ResponseBadRequest(c, "Email & password (min 8 karakter) wajib diisi, atau pilih user yang sudah ada", nil)
 		return
 	}
 
-	// Cek NISN belum terpakai
+	nisn := strings.TrimSpace(req.NISN)
 	var existingSiswa models.Siswa
-	if err := config.DB.Where("nisn = ?", req.NISN).First(&existingSiswa).Error; err == nil {
+	if err := config.DB.Unscoped().Where("nisn = ?", nisn).First(&existingSiswa).Error; err == nil {
 		utils.ResponseBadRequest(c, "NISN sudah terdaftar", nil)
 		return
 	}
 
-	// Ambil role siswa
+	nisPtr := strPtrOrNil(req.NIS)
+	if nisPtr != nil {
+		if err := config.DB.Unscoped().Where("nis = ?", *nisPtr).First(&existingSiswa).Error; err == nil {
+			utils.ResponseBadRequest(c, "NIS sudah terdaftar", nil)
+			return
+		}
+	}
+
+	if req.KelasID != nil && *req.KelasID > 0 {
+		var kelas models.Kelas
+		if err := config.DB.First(&kelas, *req.KelasID).Error; err != nil {
+			utils.ResponseBadRequest(c, "Kelas tidak ditemukan", nil)
+			return
+		}
+	}
+
 	var roleSiswa models.Role
 	if err := config.DB.Where("nama = ?", models.RoleSiswa).First(&roleSiswa).Error; err != nil {
 		utils.ResponseInternalError(c, "Role siswa tidak ditemukan")
 		return
 	}
 
-	// Parse tanggal lahir
 	var tanggalLahir *time.Time
-	if req.TanggalLahir != "" {
-		t, err := time.Parse("2006-01-02", req.TanggalLahir)
+	if strings.TrimSpace(req.TanggalLahir) != "" {
+		t, err := time.Parse("2006-01-02", strings.TrimSpace(req.TanggalLahir))
 		if err != nil {
 			utils.ResponseBadRequest(c, "Format tanggal lahir tidak valid (gunakan YYYY-MM-DD)", nil)
 			return
@@ -157,9 +163,10 @@ func CreateSiswa(c *gin.Context) {
 	var siswa models.Siswa
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		var userID uint
+		nama := strings.TrimSpace(req.Nama)
+		email := strings.TrimSpace(strings.ToLower(req.Email))
 
 		if req.UserID != nil {
-			// ── Pakai user yang sudah ada ──
 			var user models.User
 			if err := tx.Preload("Role").First(&user, *req.UserID).Error; err != nil {
 				return fmt.Errorf("user tidak ditemukan")
@@ -168,30 +175,35 @@ func CreateSiswa(c *gin.Context) {
 				return fmt.Errorf("user yang dipilih bukan role siswa")
 			}
 			var existing models.Siswa
-			if err := tx.Where("user_id = ?", user.ID).First(&existing).Error; err == nil {
+			if err := tx.Unscoped().Where("user_id = ?", user.ID).First(&existing).Error; err == nil {
 				return fmt.Errorf("user ini sudah memiliki data siswa")
 			}
 			updates := map[string]interface{}{}
-			if req.Nama != "" {
-				updates["nama"] = req.Nama
+			if nama != "" {
+				updates["nama"] = nama
 			}
-			if req.Email != "" {
-				updates["email"] = req.Email
+			if email != "" && email != strings.ToLower(user.Email) {
+				var existingEmail models.User
+				if err := tx.Unscoped().Where("LOWER(email) = ? AND id != ?", email, user.ID).First(&existingEmail).Error; err == nil {
+					return fmt.Errorf("email sudah digunakan")
+				}
+				updates["email"] = email
 			}
 			if len(updates) > 0 {
-				tx.Model(&user).Updates(updates)
+				if err := tx.Model(&user).Updates(updates).Error; err != nil {
+					return err
+				}
 			}
 			userID = user.ID
 		} else {
-			// ── Buat user baru ──
 			var existingUser models.User
-			if err := tx.Where("email = ?", req.Email).First(&existingUser).Error; err == nil {
+			if err := tx.Unscoped().Where("LOWER(email) = ?", email).First(&existingUser).Error; err == nil {
 				return fmt.Errorf("email sudah digunakan")
 			}
 			user := models.User{
 				RoleID:   roleSiswa.ID,
-				Nama:     req.Nama,
-				Email:    req.Email,
+				Nama:     nama,
+				Email:    email,
 				Password: req.Password,
 				IsActive: true,
 			}
@@ -201,15 +213,20 @@ func CreateSiswa(c *gin.Context) {
 			userID = user.ID
 		}
 
+		kelasID := req.KelasID
+		if kelasID != nil && *kelasID == 0 {
+			kelasID = nil
+		}
+
 		siswa = models.Siswa{
 			UserID:       userID,
-			NISN:         req.NISN,
-			NIS:          req.NIS,
-			Nama:         req.Nama,
+			NISN:         nisn,
+			NIS:          nisPtr,
+			Nama:         nama,
 			JenisKelamin: req.JenisKelamin,
 			TanggalLahir: tanggalLahir,
-			Alamat:       req.Alamat,
-			KelasID:      req.KelasID,
+			Alamat:       strings.TrimSpace(req.Alamat),
+			KelasID:      kelasID,
 		}
 		return tx.Create(&siswa).Error
 	})
@@ -219,19 +236,19 @@ func CreateSiswa(c *gin.Context) {
 		return
 	}
 
+	middlewares.SetAuditEntityID(c, siswa.ID)
 	config.DB.Preload("User").Preload("Kelas.Jurusan").First(&siswa, siswa.ID)
 	utils.ResponseCreated(c, "Siswa berhasil didaftarkan", siswa)
 }
 
-// UpdateSiswa godoc
-// @Summary Update data siswa
-// @Tags Siswa
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /siswa/{id} [put]
 func UpdateSiswa(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var siswa models.Siswa
-	if err := config.DB.Preload("User").First(&siswa, c.Param("id")).Error; err != nil {
+	if err := config.DB.Preload("User").First(&siswa, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Siswa tidak ditemukan")
 		return
 	}
@@ -242,32 +259,63 @@ func UpdateSiswa(c *gin.Context) {
 		return
 	}
 
+	// Validasi tanggal lahir di luar transaksi agar menghasilkan 400
+	var parsedTglLahir *time.Time
+	if strings.TrimSpace(req.TanggalLahir) != "" {
+		t, err := time.Parse("2006-01-02", strings.TrimSpace(req.TanggalLahir))
+		if err != nil {
+			utils.ResponseBadRequest(c, "Format tanggal lahir tidak valid (gunakan YYYY-MM-DD)", nil)
+			return
+		}
+		parsedTglLahir = &t
+	}
+
+	if req.KelasID != nil && *req.KelasID > 0 {
+		var kelas models.Kelas
+		if err := config.DB.First(&kelas, *req.KelasID).Error; err != nil {
+			utils.ResponseBadRequest(c, "Kelas tidak ditemukan", nil)
+			return
+		}
+	}
+
 	err := config.DB.Transaction(func(tx *gorm.DB) error {
 		siswaUpdates := map[string]interface{}{}
 		if req.NISN != "" {
-			siswaUpdates["nisn"] = req.NISN
+			nisn := strings.TrimSpace(req.NISN)
+			var existing models.Siswa
+			if err := tx.Unscoped().Where("nisn = ? AND id != ?", nisn, siswa.ID).First(&existing).Error; err == nil {
+				return fmt.Errorf("NISN sudah digunakan siswa lain")
+			}
+			siswaUpdates["nisn"] = nisn
 		}
-		if req.NIS != "" {
-			siswaUpdates["nis"] = req.NIS
+		if req.NIS != nil {
+			nisPtr := strPtrOrNil(*req.NIS)
+			if nisPtr != nil {
+				var existing models.Siswa
+				if err := tx.Unscoped().Where("nis = ? AND id != ?", *nisPtr, siswa.ID).First(&existing).Error; err == nil {
+					return fmt.Errorf("NIS sudah digunakan siswa lain")
+				}
+			}
+			siswaUpdates["nis"] = nisPtr
 		}
 		if req.Nama != "" {
-			siswaUpdates["nama"] = req.Nama
+			siswaUpdates["nama"] = strings.TrimSpace(req.Nama)
 		}
 		if req.JenisKelamin != "" {
 			siswaUpdates["jenis_kelamin"] = req.JenisKelamin
 		}
-		if req.Alamat != "" {
-			siswaUpdates["alamat"] = req.Alamat
+		if req.Alamat != nil {
+			siswaUpdates["alamat"] = strings.TrimSpace(*req.Alamat)
 		}
 		if req.KelasID != nil {
-			siswaUpdates["kelas_id"] = req.KelasID
-		}
-		if req.TanggalLahir != "" {
-			t, err := time.Parse("2006-01-02", req.TanggalLahir)
-			if err != nil {
-				return err
+			if *req.KelasID == 0 {
+				siswaUpdates["kelas_id"] = nil
+			} else {
+				siswaUpdates["kelas_id"] = *req.KelasID
 			}
-			siswaUpdates["tanggal_lahir"] = t
+		}
+		if parsedTglLahir != nil {
+			siswaUpdates["tanggal_lahir"] = parsedTglLahir
 		}
 		if len(siswaUpdates) > 0 {
 			if err := tx.Model(&siswa).Updates(siswaUpdates).Error; err != nil {
@@ -275,13 +323,17 @@ func UpdateSiswa(c *gin.Context) {
 			}
 		}
 
-		// Update user
 		userUpdates := map[string]interface{}{}
 		if req.Nama != "" {
-			userUpdates["nama"] = req.Nama
+			userUpdates["nama"] = strings.TrimSpace(req.Nama)
 		}
 		if req.Email != "" {
-			userUpdates["email"] = req.Email
+			email := strings.TrimSpace(strings.ToLower(req.Email))
+			var existing models.User
+			if err := tx.Unscoped().Where("LOWER(email) = ? AND id != ?", email, siswa.UserID).First(&existing).Error; err == nil {
+				return fmt.Errorf("email sudah digunakan user lain")
+			}
+			userUpdates["email"] = email
 		}
 		if req.IsActive != nil {
 			userUpdates["is_active"] = *req.IsActive
@@ -293,23 +345,23 @@ func UpdateSiswa(c *gin.Context) {
 	})
 
 	if err != nil {
-		utils.ResponseInternalError(c, "Gagal mengupdate data siswa")
+		utils.ResponseBadRequest(c, err.Error(), nil)
 		return
 	}
 
+	middlewares.SetAuditEntityID(c, siswa.ID)
 	config.DB.Preload("User").Preload("Kelas.Jurusan").First(&siswa, siswa.ID)
 	utils.ResponseOK(c, "Data siswa berhasil diupdate", siswa)
 }
 
-// PindahKelas godoc
-// @Summary Pindahkan siswa ke kelas lain
-// @Tags Siswa
-// @Security BearerAuth
-// @Param id path int true "Siswa ID"
-// @Router /siswa/{id}/pindah-kelas [patch]
 func PindahKelas(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var siswa models.Siswa
-	if err := config.DB.First(&siswa, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&siswa, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Siswa tidak ditemukan")
 		return
 	}
@@ -329,44 +381,47 @@ func PindahKelas(c *gin.Context) {
 		return
 	}
 
-	config.DB.Model(&siswa).Update("kelas_id", req.KelasID)
-	config.DB.Preload("User").Preload("Kelas.Jurusan").First(&siswa, siswa.ID)
+	if err := config.DB.Model(&siswa).Update("kelas_id", req.KelasID).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal memindahkan kelas siswa")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, siswa.ID)
+	config.DB.Preload("User").Preload("Kelas.Jurusan").First(&siswa, siswa.ID)
 	utils.ResponseOK(c, "Siswa berhasil dipindah ke kelas "+kelas.Nama, siswa)
 }
 
-// DeleteSiswa godoc
-// @Summary Hapus siswa (soft delete)
-// @Tags Siswa
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /siswa/{id} [delete]
 func DeleteSiswa(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var siswa models.Siswa
-	if err := config.DB.First(&siswa, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&siswa, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Siswa tidak ditemukan")
 		return
 	}
 
-	config.DB.Transaction(func(tx *gorm.DB) error {
-		tx.Delete(&siswa)
-		tx.Model(&models.User{}).Where("id = ?", siswa.UserID).Update("is_active", false)
-		return nil
-	})
+	if err := config.DB.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Delete(&siswa).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.User{}).Where("id = ?", siswa.UserID).Update("is_active", false).Error
+	}); err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus data siswa")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, siswa.ID)
 	utils.ResponseOK(c, "Data siswa berhasil dihapus", nil)
 }
 
-// ── Orang Tua ─────────────────────────────────────────────────
-
-// LinkOrangTuaSiswa godoc
-// @Summary Hubungkan orang tua dengan siswa
-// @Tags Siswa
-// @Security BearerAuth
-// @Param id path int true "Siswa ID"
-// @Router /siswa/{id}/orang-tua [post]
 func LinkOrangTuaSiswa(c *gin.Context) {
-	siswaID, _ := strconv.Atoi(c.Param("id"))
+	siswaID, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
 
 	var siswa models.Siswa
 	if err := config.DB.First(&siswa, siswaID).Error; err != nil {
@@ -389,7 +444,6 @@ func LinkOrangTuaSiswa(c *gin.Context) {
 		return
 	}
 
-	// Cek relasi belum ada
 	var existing models.OrangTuaSiswa
 	if err := config.DB.Where("orang_tua_id = ? AND siswa_id = ?", req.OrangTuaID, siswaID).
 		First(&existing).Error; err == nil {
@@ -399,9 +453,12 @@ func LinkOrangTuaSiswa(c *gin.Context) {
 
 	link := models.OrangTuaSiswa{
 		OrangTuaID: req.OrangTuaID,
-		SiswaID:    uint(siswaID),
+		SiswaID:    siswaID,
 		Hubungan:   req.Hubungan,
 	}
-	config.DB.Create(&link)
+	if err := config.DB.Create(&link).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghubungkan orang tua dengan siswa")
+		return
+	}
 	utils.ResponseCreated(c, "Orang tua berhasil dihubungkan", link)
 }

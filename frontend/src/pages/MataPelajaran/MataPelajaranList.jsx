@@ -312,7 +312,7 @@ const MataPelajaranList = () => {
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus Mata Pelajaran"
-        message={`Yakin ingin menghapus mata pelajaran "${deleteTarget?.nama}"?\\nTindakan ini tidak dapat dibatalkan.`}
+        message={`Yakin ingin menghapus mata pelajaran "${deleteTarget?.nama}"?\nTindakan ini tidak dapat dibatalkan.`}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}

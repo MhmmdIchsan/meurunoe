@@ -36,38 +36,38 @@ type Jurusan struct {
 // ── Guru & Siswa ───────────────────────────────────────────────
 
 type Guru struct {
-	ID        uint           `gorm:"primaryKey;autoIncrement" json:"id"`
-	UserID    uint           `gorm:"uniqueIndex;not null" json:"user_id"`
-	NIP       string         `gorm:"type:varchar(30);uniqueIndex" json:"nip"`
-	Nama      string         `gorm:"type:varchar(100);not null" json:"nama"`
-	JenisKelamin string      `gorm:"type:varchar(10)" json:"jenis_kelamin"`
-	Alamat    string         `gorm:"type:text" json:"alamat"`
-	Telepon   string         `gorm:"type:varchar(20)" json:"telepon"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
-	User      User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
+	ID           uint           `gorm:"primaryKey;autoIncrement" json:"id"`
+	UserID       uint           `gorm:"uniqueIndex;not null" json:"user_id"`
+	NIP          *string        `gorm:"type:varchar(30);uniqueIndex" json:"nip"`
+	Nama         string         `gorm:"type:varchar(100);not null" json:"nama"`
+	JenisKelamin string         `gorm:"type:varchar(10)" json:"jenis_kelamin"`
+	Alamat       string         `gorm:"type:text" json:"alamat"`
+	Telepon      string         `gorm:"type:varchar(20)" json:"telepon"`
+	CreatedAt    time.Time      `json:"created_at"`
+	UpdatedAt    time.Time      `json:"updated_at"`
+	DeletedAt    gorm.DeletedAt `gorm:"index" json:"-"`
+	User         User           `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
 type Kelas struct {
-	ID           uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	Nama         string    `gorm:"type:varchar(20);not null" json:"nama"` // contoh: "X RPL 1"
-	Tingkat      string    `gorm:"type:varchar(5);not null" json:"tingkat"` // "X", "XI", "XII"
-	JurusanID    uint      `gorm:"not null;index" json:"jurusan_id"`
-	WaliKelasID  *uint     `gorm:"index" json:"wali_kelas_id"`
-	TahunAjaranID uint     `gorm:"not null;index" json:"tahun_ajaran_id"`
-	CreatedAt    time.Time `json:"created_at"`
-	UpdatedAt    time.Time `json:"updated_at"`
-	Jurusan      Jurusan   `gorm:"foreignKey:JurusanID" json:"jurusan,omitempty"`
-	WaliKelas    *Guru     `gorm:"foreignKey:WaliKelasID" json:"wali_kelas,omitempty"`
-	TahunAjaran  TahunAjaran `gorm:"foreignKey:TahunAjaranID" json:"tahun_ajaran,omitempty"`
+	ID            uint        `gorm:"primaryKey;autoIncrement" json:"id"`
+	Nama          string      `gorm:"type:varchar(20);not null;uniqueIndex:idx_kelas_nama_ta" json:"nama"` // contoh: "X RPL 1"
+	Tingkat       string      `gorm:"type:varchar(5);not null" json:"tingkat"`                             // "X", "XI", "XII"
+	JurusanID     uint        `gorm:"not null;index" json:"jurusan_id"`
+	WaliKelasID   *uint       `gorm:"index" json:"wali_kelas_id"`
+	TahunAjaranID uint        `gorm:"not null;index;uniqueIndex:idx_kelas_nama_ta" json:"tahun_ajaran_id"`
+	CreatedAt     time.Time   `json:"created_at"`
+	UpdatedAt     time.Time   `json:"updated_at"`
+	Jurusan       Jurusan     `gorm:"foreignKey:JurusanID" json:"jurusan,omitempty"`
+	WaliKelas     *Guru       `gorm:"foreignKey:WaliKelasID" json:"wali_kelas,omitempty"`
+	TahunAjaran   TahunAjaran `gorm:"foreignKey:TahunAjaranID" json:"tahun_ajaran,omitempty"`
 }
 
 type Siswa struct {
 	ID           uint           `gorm:"primaryKey;autoIncrement" json:"id"`
 	UserID       uint           `gorm:"uniqueIndex;not null" json:"user_id"`
 	NISN         string         `gorm:"type:varchar(20);uniqueIndex;not null" json:"nisn"`
-	NIS          string         `gorm:"type:varchar(20);uniqueIndex" json:"nis"`
+	NIS          *string        `gorm:"type:varchar(20);uniqueIndex" json:"nis"`
 	Nama         string         `gorm:"type:varchar(100);not null" json:"nama"`
 	JenisKelamin string         `gorm:"type:varchar(10)" json:"jenis_kelamin"`
 	TanggalLahir *time.Time     `json:"tanggal_lahir,omitempty"`
@@ -81,31 +81,27 @@ type Siswa struct {
 }
 
 type OrangTua struct {
-    ID        uint      `gorm:"primaryKey" json:"id"`
-    UserID    uint      `gorm:"not null" json:"user_id"`
-    Nama      string    `gorm:"not null" json:"nama"`
-    Telepon   string    `json:"telepon"`
-    Pekerjaan string    `json:"pekerjaan"`
-    Alamat    string    `json:"alamat"`
-    CreatedAt time.Time `json:"created_at"`
-    UpdatedAt time.Time `json:"updated_at"`
-    
-    // Relations
-    User User                `gorm:"foreignKey:UserID" json:"user"`
-    Anak []OrangTuaSiswa     `gorm:"foreignKey:OrangTuaID" json:"anak"` // ← Tambah ini
+	ID        uint            `gorm:"primaryKey" json:"id"`
+	UserID    uint            `gorm:"uniqueIndex;not null" json:"user_id"`
+	Nama      string          `gorm:"not null" json:"nama"`
+	Telepon   string          `json:"telepon"`
+	Pekerjaan string          `json:"pekerjaan"`
+	Alamat    string          `json:"alamat"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	User      User            `gorm:"foreignKey:UserID" json:"user"`
+	Anak      []OrangTuaSiswa `gorm:"foreignKey:OrangTuaID" json:"anak"`
 }
 
 type OrangTuaSiswa struct {
-    ID         uint      `gorm:"primaryKey" json:"id"`
-    OrangTuaID uint      `gorm:"not null" json:"orang_tua_id"`
-    SiswaID    uint      `gorm:"not null" json:"siswa_id"`
-    Hubungan   string    `gorm:"type:varchar(10);default:'wali'" json:"hubungan"`
-    CreatedAt  time.Time `json:"created_at"`
-    UpdatedAt  time.Time `json:"updated_at"`
-    
-    // Relations - TAMBAH INI
-    OrangTua OrangTua `gorm:"foreignKey:OrangTuaID" json:"-"`
-    Siswa    Siswa    `gorm:"foreignKey:SiswaID" json:"siswa"` // ← TAMBAH BARIS INI
+	ID         uint      `gorm:"primaryKey" json:"id"`
+	OrangTuaID uint      `gorm:"not null;uniqueIndex:idx_ortu_siswa" json:"orang_tua_id"`
+	SiswaID    uint      `gorm:"not null;uniqueIndex:idx_ortu_siswa" json:"siswa_id"`
+	Hubungan   string    `gorm:"type:varchar(10);default:'Wali'" json:"hubungan"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
+	OrangTua   OrangTua  `gorm:"foreignKey:OrangTuaID" json:"-"`
+	Siswa      Siswa     `gorm:"foreignKey:SiswaID" json:"siswa"`
 }
 
 // ── Akademik Operasional ───────────────────────────────────────
@@ -138,9 +134,9 @@ type Jadwal struct {
 
 type Absensi struct {
 	ID         uint      `gorm:"primaryKey;autoIncrement" json:"id"`
-	SiswaID    uint      `gorm:"not null;index" json:"siswa_id"`
-	JadwalID   uint      `gorm:"not null;index" json:"jadwal_id"`
-	Tanggal    time.Time `gorm:"not null;index" json:"tanggal"`
+	SiswaID    uint      `gorm:"not null;index;uniqueIndex:idx_absensi_siswa_jadwal_tgl" json:"siswa_id"`
+	JadwalID   uint      `gorm:"not null;index;uniqueIndex:idx_absensi_siswa_jadwal_tgl" json:"jadwal_id"`
+	Tanggal    time.Time `gorm:"type:date;not null;index;uniqueIndex:idx_absensi_siswa_jadwal_tgl" json:"tanggal"`
 	Status     string    `gorm:"type:varchar(10);not null" json:"status"` // hadir/izin/sakit/alfa
 	Keterangan string    `gorm:"type:text" json:"keterangan"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -151,14 +147,14 @@ type Absensi struct {
 
 type Nilai struct {
 	ID              uint          `gorm:"primaryKey;autoIncrement" json:"id"`
-	SiswaID         uint          `gorm:"not null;index" json:"siswa_id"`
-	MataPelajaranID uint          `gorm:"not null;index" json:"mata_pelajaran_id"`
-	SemesterID      uint          `gorm:"not null;index" json:"semester_id"`
+	SiswaID         uint          `gorm:"not null;index;uniqueIndex:idx_nilai_siswa_mapel_sem" json:"siswa_id"`
+	MataPelajaranID uint          `gorm:"not null;index;uniqueIndex:idx_nilai_siswa_mapel_sem" json:"mata_pelajaran_id"`
+	SemesterID      uint          `gorm:"not null;index;uniqueIndex:idx_nilai_siswa_mapel_sem" json:"semester_id"`
 	NilaiHarian     float64       `json:"nilai_harian"`
 	NilaiUTS        float64       `json:"nilai_uts"`
 	NilaiUAS        float64       `json:"nilai_uas"`
-	NilaiAkhir      float64       `json:"nilai_akhir"` // dihitung otomatis
-	Predikat        string        `gorm:"type:varchar(5)" json:"predikat"` // A/B/C/D
+	NilaiAkhir      float64       `json:"nilai_akhir"`                      // dihitung otomatis
+	Predikat        string        `gorm:"type:varchar(5)" json:"predikat"`  // A/B/C/D/E
 	CreatedAt       time.Time     `json:"created_at"`
 	UpdatedAt       time.Time     `json:"updated_at"`
 	Siswa           Siswa         `gorm:"foreignKey:SiswaID" json:"siswa,omitempty"`

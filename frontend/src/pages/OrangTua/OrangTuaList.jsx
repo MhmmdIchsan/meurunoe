@@ -70,8 +70,8 @@ const [deleteTarget, setDeleteTarget] = useState(null);
     setLoading(true);
     try {
       const [ortRes, siswaRes] = await Promise.all([
-        orangTuaService.getAll(),
-        siswaService.getAll(),
+        orangTuaService.getAll({ page: 1, limit: 100 }),
+        siswaService.getAll({ page: 1, limit: 100 }),
       ]);
 
       const rawOrt = ortRes.data;
@@ -109,7 +109,7 @@ const [deleteTarget, setDeleteTarget] = useState(null);
     setSelected(item);
     setForm({
       nama: item.nama || '',
-      email: item.email || '',
+      email: item.user?.email || item.email || '',
       telepon: item.telepon || '',
       alamat: item.alamat || '',
       pekerjaan: item.pekerjaan || '',
@@ -150,7 +150,7 @@ const [deleteTarget, setDeleteTarget] = useState(null);
       setTimeout(() => setSuccess(''), 3000);
     } catch (e) {
       setDeleteTarget(null);
-      alert('Gagal hapus: ' + (e.response?.data?.message || e.message));
+      setErrMsg('Gagal hapus: ' + (e.response?.data?.message || e.message));
     } finally {
       setDeleting(false);
     }
@@ -591,7 +591,7 @@ const [deleteTarget, setDeleteTarget] = useState(null);
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus Data Orang Tua"
-        message={`Yakin ingin menghapus data "${deleteTarget?.nama}"?\\nRelasi anak dengan orang tua ini juga akan dihapus.`}
+        message={`Yakin ingin menghapus data "${deleteTarget?.nama}"?\nRelasi anak dengan orang tua ini juga akan dihapus.`}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}

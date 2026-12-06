@@ -2,14 +2,20 @@ package main
 
 import (
 	"log"
+	"os"
 
+	"gorm.io/gorm"
 	"sim-sekolah/app/models"
 	"sim-sekolah/config"
 )
 
 func main() {
 	config.LoadEnv()
+	if os.Getenv("APP_ENV") == "production" && os.Getenv("ALLOW_PROD_SEED") != "true" {
+		log.Fatal("❌ Seeder dummy tidak boleh dijalankan di production (set ALLOW_PROD_SEED=true jika benar-benar diperlukan)")
+	}
 	config.ConnectDB()
+	config.MigrateDB()
 
 	log.Println("🌱 Mulai seeding data akademik (kelas, mapel, guru)...")
 
@@ -86,27 +92,30 @@ func seedGuru() {
 		}
 
 		// Buat user + guru dalam transaksi
-		user := models.User{
-			RoleID:   roleGuru.ID,
-			Nama:     g.Nama,
-			Email:    g.Email,
-			Password: g.Password,
-			IsActive: true,
-		}
-		if err := config.DB.Create(&user).Error; err != nil {
-			log.Printf("❌ Gagal buat user %s: %v", g.Email, err)
-			continue
-		}
+		nip := g.NIP
+		err := config.DB.Transaction(func(tx *gorm.DB) error {
+			user := models.User{
+				RoleID:   roleGuru.ID,
+				Nama:     g.Nama,
+				Email:    g.Email,
+				Password: g.Password,
+				IsActive: true,
+			}
+			if err := tx.Create(&user).Error; err != nil {
+				return err
+			}
 
-		guru := models.Guru{
-			UserID:       user.ID,
-			NIP:          g.NIP,
-			Nama:         g.Nama,
-			JenisKelamin: g.JenisKelamin,
-			Telepon:      g.Telepon,
-			Alamat:       g.Alamat,
-		}
-		if err := config.DB.Create(&guru).Error; err != nil {
+			guru := models.Guru{
+				UserID:       user.ID,
+				NIP:          &nip,
+				Nama:         g.Nama,
+				JenisKelamin: g.JenisKelamin,
+				Telepon:      g.Telepon,
+				Alamat:       g.Alamat,
+			}
+			return tx.Create(&guru).Error
+		})
+		if err != nil {
 			log.Printf("❌ Gagal buat guru %s: %v", g.Nama, err)
 			continue
 		}
