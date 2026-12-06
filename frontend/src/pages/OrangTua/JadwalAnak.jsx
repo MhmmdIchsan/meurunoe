@@ -16,6 +16,15 @@ const DAY_COLORS = {
   6: 'from-slate-500 to-slate-600',
 };
 
+function flattenJadwal(raw) {
+  if (Array.isArray(raw)) return raw;
+  if (raw?.jadwal_per_hari && typeof raw.jadwal_per_hari === 'object') {
+    return Object.values(raw.jadwal_per_hari).flat();
+  }
+  if (Array.isArray(raw?.data)) return raw.data;
+  return [];
+}
+
 export default function JadwalAnak() {
   const [anakList, setAnakList] = useState([]);
   const [selectedAnak, setSelectedAnak] = useState(null);
@@ -28,7 +37,6 @@ export default function JadwalAnak() {
   async function init() {
     setLoading(true);
     try {
-      // Fetch semester aktif dan anak
       const [anakRes, semRes] = await Promise.all([
         orangTuaService.getAnakSaya(),
         semesterService.getAktif().catch(() => ({ data: null })),
@@ -36,19 +44,21 @@ export default function JadwalAnak() {
 
       const aktif = semRes.data;
       setSemesterAktif(aktif);
-      
+
       let anak = [];
       if (anakRes.data?.siswa) anak = anakRes.data.siswa;
       else if (anakRes.data?.anak) anak = anakRes.data.anak.map(a => a.siswa).filter(Boolean);
-      
+
       setAnakList(anak);
 
-      if (anak.length > 0 && anak[0].kelas?.id && aktif) {
+      if (anak.length > 0) {
         setSelectedAnak(anak[0]);
-        await fetchJadwal(anak[0].kelas.id, aktif.id);
+        if (anak[0].kelas?.id && aktif) {
+          await fetchJadwal(anak[0].kelas.id, aktif.id);
+        }
       }
-    } catch (e) {
-      console.error('Error:', e);
+    } catch {
+      setJadwalData([]);
     } finally {
       setLoading(false);
     }
@@ -57,11 +67,8 @@ export default function JadwalAnak() {
   async function fetchJadwal(kelasId, semesterId) {
     try {
       const res = await jadwalService.getJadwalKelas(kelasId, { semester_id: semesterId });
-      const rawJadwal = res.data;
-      const jadwal = Array.isArray(rawJadwal) ? rawJadwal : (rawJadwal?.data || []);
-      setJadwalData(jadwal);
-    } catch (e) {
-      console.error('Error:', e);
+      setJadwalData(flattenJadwal(res.data));
+    } catch {
       setJadwalData([]);
     }
   }
@@ -69,10 +76,12 @@ export default function JadwalAnak() {
   async function handleAnakChange(e) {
     const anakId = Number(e.target.value);
     const anak = anakList.find(a => a.id === anakId);
-    setSelectedAnak(anak);
-    
+    setSelectedAnak(anak || null);
+
     if (anak?.kelas?.id && semesterAktif) {
       await fetchJadwal(anak.kelas.id, semesterAktif.id);
+    } else {
+      setJadwalData([]);
     }
   }
 
@@ -87,7 +96,7 @@ export default function JadwalAnak() {
           title="Jadwal Pelajaran Anak"
           subtitle="Jadwal mingguan pelajaran anak Anda"
         />
-        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 bg-white dark:bg-slate-900 p-10 text-center">
+        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center">
           <div className="text-6xl mb-4">👨‍👩‍👧</div>
           <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Anak Terdaftar</h3>
           <p className="text-slate-500 dark:text-slate-400">Hubungi admin untuk menghubungkan akun Anda dengan siswa.</p>
@@ -96,12 +105,11 @@ export default function JadwalAnak() {
     );
   }
 
-  // Group jadwal by hari
   const jadwalByHari = HARI.map((hari, idx) => {
     const jadwalHari = jadwalData.filter(j => j.hari_ke === idx + 1);
     return {
       hari,
-      jadwal: jadwalHari.sort((a, b) => a.jam_mulai.localeCompare(b.jam_mulai)),
+      jadwal: jadwalHari.sort((a, b) => (a.jam_mulai || '').localeCompare(b.jam_mulai || '')),
     };
   });
 
@@ -111,10 +119,9 @@ export default function JadwalAnak() {
         icon="📅"
         iconBg="from-violet-600 to-purple-600 shadow-violet-600/20"
         title="Jadwal Pelajaran Anak"
-        subtitle="Jadwal mingguan pelajaran anak Anda"
+        subtitle={semesterAktif ? `Semester ${semesterAktif.nama} • ${semesterAktif.tahun_ajaran?.nama || ''}` : 'Jadwal mingguan pelajaran anak Anda'}
       />
 
-      {/* Filter Anak */}
       {anakList.length > 1 && (
         <div className="card p-4 border border-slate-200 dark:border-slate-800 rounded-2xl">
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pilih Anak</label>
@@ -130,7 +137,6 @@ export default function JadwalAnak() {
         </div>
       )}
 
-      {/* Info Header */}
       {selectedAnak && (
         <div className="p-6 rounded-3xl bg-gradient-to-r from-blue-600/10 to-emerald-600/10 border border-blue-500/20 dark:border-blue-800/40">
           <div className="flex items-center gap-4">
@@ -140,14 +146,13 @@ export default function JadwalAnak() {
             <div>
               <h2 className="text-xl font-extrabold text-blue-700 dark:text-blue-400 mb-1">{selectedAnak.nama}</h2>
               <p className="text-sm font-medium text-slate-500 dark:text-slate-400">
-                Kelas: {selectedAnak.kelas?.nama || '-'} • NISN: {selectedAnak.nisn}
+                Kelas: {selectedAnak.kelas?.nama || 'Belum ditempatkan'} • NISN: {selectedAnak.nisn}
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {/* Jadwal Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {jadwalByHari.map(({ hari, jadwal }, idx) => {
           const grad = DAY_COLORS[idx + 1] || DAY_COLORS[1];
@@ -190,13 +195,14 @@ export default function JadwalAnak() {
         })}
       </div>
 
-      {/* Empty State */}
       {jadwalData.length === 0 && (
-        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 bg-white dark:bg-slate-900 p-10 text-center">
+        <div className="max-w-lg mx-auto rounded-3xl shadow-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center">
           <div className="text-6xl mb-4">📅</div>
           <h3 className="text-xl font-extrabold text-slate-900 dark:text-white mb-2">Belum Ada Jadwal</h3>
           <p className="text-slate-500 dark:text-slate-400">
-            Jadwal pelajaran untuk kelas {selectedAnak?.kelas?.nama} belum tersedia.
+            {!semesterAktif
+              ? 'Belum ada semester aktif saat ini.'
+              : `Jadwal pelajaran untuk kelas ${selectedAnak?.kelas?.nama || '-'} belum tersedia.`}
           </p>
         </div>
       )}

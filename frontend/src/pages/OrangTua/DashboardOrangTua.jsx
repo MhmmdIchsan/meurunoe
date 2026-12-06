@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../context/AuthContext';
 import { orangTuaService } from '../../services/orangTuaService';
 import { nilaiService } from '../../services/nilaiService';
 import { absensiService } from '../../services/absensiService';
@@ -10,7 +9,6 @@ import PageHeader from '../../components/Common/PageHeader';
 import StatCard from '../../components/Common/StatCard';
 
 export default function DashboardOrangTua() {
-  const { user } = useAuth();
   const [anakList, setAnakList] = useState([]);
   const [selectedAnak, setSelectedAnak] = useState(null);
   const [nilaiData, setNilaiData] = useState(null);
@@ -18,141 +16,80 @@ export default function DashboardOrangTua() {
   const [semesterAktif, setSemesterAktif] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errMsg, setErrMsg] = useState('');
-  const [initialized, setInitialized] = useState(false);
 
-  // First effect: Fetch anak list
-  useEffect(() => { 
-    if (!initialized) {
-      init(); 
-    }
-  }, [initialized]);
-
-  // Second effect: Select first anak when list is ready
-  useEffect(() => {
-    if (anakList.length > 0 && semesterAktif && !selectedAnak) {
-      console.log('🎯 Auto-selecting first anak from list');
-      selectAnak(anakList[0].id, semesterAktif.id);
-    }
-  }, [anakList, semesterAktif, selectedAnak]);
+  useEffect(() => { init(); }, []);
 
   async function init() {
     setLoading(true);
+    setErrMsg('');
     try {
-      // Fetch semester aktif
-      const semRes = await semesterService.getAktif().catch(() => ({ data: null }));
+      const [semRes, anakRes] = await Promise.all([
+        semesterService.getAktif().catch(() => ({ data: null })),
+        orangTuaService.getAnakSaya(),
+      ]);
+
       const aktif = semRes.data;
       setSemesterAktif(aktif);
 
-      console.log('🔍 Fetching anak data...');
-      
-      // Fetch anak-anak dari orang tua yang login
-      try {
-        const anakRes = await orangTuaService.getAnakSaya();
-        console.log('📦 Response getAnakSaya:', anakRes);
-        
-        // Multiple format handling
-        let anak = [];
-        if (anakRes.data) {
-          if (Array.isArray(anakRes.data)) {
-            anak = anakRes.data;
-          } else if (anakRes.data.siswa && Array.isArray(anakRes.data.siswa)) {
-            anak = anakRes.data.siswa;
-          } else if (anakRes.data.anak && Array.isArray(anakRes.data.anak)) {
-            // Extract siswa from anak relation
-            anak = anakRes.data.anak.map(a => a.siswa || a).filter(Boolean);
-          } else if (anakRes.data.data) {
-            anak = Array.isArray(anakRes.data.data) ? anakRes.data.data : [];
-          }
-        }
-        
-        console.log('👶 Parsed anak list:', anak);
-        setAnakList(anak);
+      let anak = [];
+      if (anakRes.data) {
+        if (Array.isArray(anakRes.data)) anak = anakRes.data;
+        else if (Array.isArray(anakRes.data.siswa)) anak = anakRes.data.siswa;
+        else if (Array.isArray(anakRes.data.anak)) anak = anakRes.data.anak.map(a => a.siswa || a).filter(Boolean);
+      }
 
-        if (anak.length > 0) {
-          console.log('✅ Anak list set, auto-select will happen in useEffect');
-          setInitialized(true);
-        } else if (anak.length === 0) {
-          console.warn('⚠️ No anak found');
-          setErrMsg('Belum ada anak yang terdaftar. Hubungi admin untuk menghubungkan akun Anda dengan siswa.');
-          setInitialized(true);
+      setAnakList(anak);
+
+      if (anak.length === 0) {
+        setErrMsg('Belum ada anak yang terdaftar. Hubungi admin untuk menghubungkan akun Anda dengan siswa.');
+      } else {
+        setSelectedAnak(anak[0]);
+        if (aktif) {
+          await loadAnakStats(anak[0].id, aktif.id);
         }
-      } catch (backendError) {
-        console.error('❌ Backend error:', backendError);
-        console.error('Response:', backendError.response?.data);
-        
-        setErrMsg(
-          'Gagal memuat data anak.\n\n' +
-          'Error: ' + (backendError.response?.data?.message || backendError.message) + '\n\n' +
-          'Pastikan:\n' +
-          '1. Anda sudah di-assign sebagai orang tua siswa\n' +
-          '2. Backend endpoint /orang-tua/saya/anak sudah berfungsi\n' +
-          '3. Hubungi admin jika masalah berlanjut'
-        );
-        setInitialized(true);
       }
     } catch (e) {
-      console.error('💥 Init error:', e);
-      setErrMsg('Gagal memuat data. ' + (e.response?.data?.message || e.message));
-      setInitialized(true);
+      setErrMsg(e.response?.data?.message || 'Gagal memuat data anak. Pastikan akun Anda sudah dihubungkan oleh admin.');
     } finally {
       setLoading(false);
     }
   }
 
-  async function selectAnak(siswaId, semesterId) {
-    console.log('🎯 selectAnak called with:', { siswaId, semesterId });
-    
-    const anak = anakList.find(a => a.id === siswaId);
-    console.log('👤 Found anak:', anak);
-    
-    if (!anak) {
-      console.error('❌ Anak not found in list!');
-      return;
-    }
-    
-    setSelectedAnak(anak);
-    console.log('✅ setSelectedAnak called');
-
-    if (!semesterId) {
-      console.warn('⚠️ No semesterId, skipping fetch nilai & absensi');
-      return;
-    }
-
+  async function loadAnakStats(siswaId, semesterId) {
     try {
-      console.log('📊 Fetching nilai...');
-      const nilaiRes = await nilaiService.getNilaiSiswa(siswaId, { semester_id: semesterId });
-      console.log('📊 Nilai response:', nilaiRes.data);
+      const [nilaiRes, absensiRes] = await Promise.all([
+        nilaiService.getNilaiSiswa(siswaId, { semester_id: semesterId }).catch(() => ({ data: null })),
+        absensiService.getRekapSiswa(siswaId, { semester_id: semesterId }).catch(() => ({ data: null })),
+      ]);
       setNilaiData(nilaiRes.data);
-
-      console.log('📅 Fetching absensi...');
-      const absensiRes = await absensiService.getRekapSiswa(siswaId, { semester_id: semesterId });
-      console.log('📅 Absensi response:', absensiRes.data);
       setAbsensiData(absensiRes.data);
-      
-      console.log('✅ All data loaded successfully');
-    } catch (e) {
-      console.error('❌ Error fetching nilai/absensi:', e);
+    } catch {
+      setNilaiData(null);
+      setAbsensiData(null);
     }
   }
 
   function handleAnakChange(e) {
     const siswaId = Number(e.target.value);
-    if (semesterAktif) {
-      selectAnak(siswaId, semesterAktif.id);
+    const anak = anakList.find(a => a.id === siswaId);
+    setSelectedAnak(anak || null);
+    if (anak && semesterAktif) {
+      loadAnakStats(anak.id, semesterAktif.id);
     }
   }
 
-  if (loading) return (
-    <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>
-  );
+  if (loading) {
+    return <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>;
+  }
 
-  console.log('🎨 Render - State:', { 
-    anakList: anakList.length, 
-    selectedAnak: selectedAnak?.nama,
-    nilaiData: !!nilaiData,
-    absensiData: !!absensiData,
-    errMsg: !!errMsg 
-  });
+  const totalAbsensi =
+    (absensiData?.hadir || 0) +
+    (absensiData?.izin || 0) +
+    (absensiData?.sakit || 0) +
+    (absensiData?.alfa || 0);
+  const persenHadir = totalAbsensi > 0
+    ? `${((absensiData.hadir / totalAbsensi) * 100).toFixed(1)}%`
+    : '0.0%';
 
   return (
     <div className="space-y-6 animate-in fade-in duration-300">
@@ -164,20 +101,19 @@ export default function DashboardOrangTua() {
       />
 
       {errMsg && (
-        <div className="rounded-3xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 p-8 text-center animate-in slide-in-from-top-4 duration-300">
+        <div className="rounded-3xl bg-amber-50/80 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300 p-8 text-center">
           <div className="text-5xl mb-4">⚠️</div>
           <h3 className="text-lg font-bold mb-2 text-amber-900 dark:text-amber-300">Perhatian</h3>
           <p className="whitespace-pre-line">{errMsg}</p>
         </div>
       )}
 
-      {/* Pilih Anak */}
       {anakList.length > 1 && (
         <div className="card p-4 border border-slate-200 dark:border-slate-800 rounded-2xl">
           <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 dark:text-slate-300 mb-2">Pilih Anak</label>
-          <select 
-            value={selectedAnak?.id || ''} 
-            onChange={handleAnakChange} 
+          <select
+            value={selectedAnak?.id || ''}
+            onChange={handleAnakChange}
             className="input-field w-64"
           >
             {anakList.map(a => (
@@ -189,7 +125,6 @@ export default function DashboardOrangTua() {
 
       {selectedAnak && (
         <>
-          {/* Info Anak */}
           <div className="p-6 rounded-3xl bg-gradient-to-r from-blue-600/10 to-emerald-600/10 border border-blue-500/20 dark:border-blue-800/40">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div className="flex items-center gap-4">
@@ -202,17 +137,19 @@ export default function DashboardOrangTua() {
                     NISN: {selectedAnak.nisn} • Kelas: {selectedAnak.kelas?.nama || '-'}
                   </p>
                   <p className="text-sm text-slate-500 dark:text-slate-400">
-                    Semester {semesterAktif?.nama || '-'} • {semesterAktif?.tahun_ajaran?.nama || '-'}
+                    {semesterAktif
+                      ? `Semester ${semesterAktif.nama} • ${semesterAktif.tahun_ajaran?.nama || '-'}`
+                      : 'Belum ada semester aktif'}
                   </p>
                 </div>
               </div>
               {nilaiData && (
                 <div className="text-right shrink-0">
                   <div className="text-3xl font-black text-blue-700 dark:text-blue-400">
-                    {nilaiData.rata_rata ? nilaiData.rata_rata.toFixed(2) : '-'}
+                    {nilaiData.total_mapel > 0 ? Number(nilaiData.rata_rata || 0).toFixed(2) : '-'}
                   </div>
                   <div className="text-xs text-slate-500 dark:text-slate-400 font-semibold">Rata-rata Nilai</div>
-                  {nilaiData.predikat_umum && (
+                  {nilaiData.predikat_umum && nilaiData.predikat_umum !== '-' && (
                     <span className={`px-3 py-1 rounded-xl text-xs font-bold border mt-2 inline-block ${getPredikatColor(nilaiData.predikat_umum)}`}>
                       {nilaiData.predikat_umum}
                     </span>
@@ -222,13 +159,12 @@ export default function DashboardOrangTua() {
             </div>
           </div>
 
-          {/* Stat Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard label="Total Mapel" value={nilaiData?.total_mapel || 0} sub="Mata pelajaran" color="indigo" icon="📚" />
             <StatCard
               label="Kehadiran"
-              value={absensiData ? `${((absensiData.hadir / (absensiData.hadir + absensiData.izin + absensiData.sakit + absensiData.alfa)) * 100).toFixed(1)}%` : '-'}
-              sub={`${absensiData?.hadir || 0} dari ${(absensiData?.hadir + absensiData?.izin + absensiData?.sakit + absensiData?.alfa) || 0} hari`}
+              value={absensiData ? persenHadir : '-'}
+              sub={`${absensiData?.hadir || 0} dari ${totalAbsensi} pertemuan`}
               color="emerald"
               icon="✅"
             />
@@ -236,18 +172,17 @@ export default function DashboardOrangTua() {
             <StatCard label="Alfa" value={absensiData?.alfa || 0} sub="Tanpa keterangan" color="rose" icon="🚫" />
           </div>
 
-          {/* Quick Actions */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <Link to="/nilai-saya" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
+            <Link to="/nilai-anak" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
               <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl mb-4">📝</div>
-              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Lihat Nilai</h3>
+              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Lihat Nilai Anak</h3>
               <p className="text-sm text-slate-500 dark:text-slate-400">Nilai lengkap semua mata pelajaran</p>
             </Link>
 
-            <Link to="/rapor" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
+            <Link to="/rapor-anak" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
               <div className="w-12 h-12 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center text-xl mb-4">📄</div>
-              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Download Rapor</h3>
-              <p className="text-sm text-slate-500 dark:text-slate-400">Rapor semester dalam format PDF</p>
+              <h3 className="font-bold text-slate-900 dark:text-white mb-1">Download Rapor Anak</h3>
+              <p className="text-sm text-slate-500 dark:text-slate-400">Rapor resmi semester dalam format PDF</p>
             </Link>
 
             <Link to="/jadwal-anak" className="border border-slate-200 dark:border-slate-800 rounded-3xl shadow-xl bg-white dark:bg-slate-900 p-6 hover:-translate-y-1 hover:shadow-2xl transition-all">
@@ -257,15 +192,14 @@ export default function DashboardOrangTua() {
             </Link>
           </div>
 
-          {/* Recent Nilai */}
-          {nilaiData && nilaiData.nilai && nilaiData.nilai.length > 0 && (
+          {nilaiData?.nilai?.length > 0 && (
             <div className="card overflow-hidden border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
               <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100 dark:border-slate-800/60">
                 <div className="flex items-center gap-3">
                   <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">📊</div>
                   <h3 className="font-extrabold text-slate-900 dark:text-white">Nilai Terbaru</h3>
                 </div>
-                <Link to="/nilai-saya" className="text-blue-700 dark:text-blue-400 text-sm font-bold hover:underline">
+                <Link to="/nilai-anak" className="text-blue-700 dark:text-blue-400 text-sm font-bold hover:underline">
                   Lihat Semua →
                 </Link>
               </div>
@@ -288,7 +222,7 @@ export default function DashboardOrangTua() {
                         <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_harian}</td>
                         <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_uts}</td>
                         <td className="px-6 py-4 text-center text-slate-600 dark:text-slate-300">{n.nilai_uas}</td>
-                        <td className="px-6 py-4 text-center font-bold text-slate-900 dark:text-slate-100">{n.nilai_akhir.toFixed(2)}</td>
+                        <td className="px-6 py-4 text-center font-bold text-slate-900 dark:text-slate-100">{Number(n.nilai_akhir || 0).toFixed(2)}</td>
                         <td className="px-6 py-4 text-center">
                           <span className={`px-3 py-1 rounded-xl text-xs font-bold border ${getPredikatColor(n.predikat)}`}>
                             {n.predikat}

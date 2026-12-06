@@ -38,10 +38,11 @@ export default function NilaiAnak() {
       const aktif = semAktifRes.data;
       if (aktif) setSelectedSemester(String(aktif.id));
 
-      // Auto select first anak
-      if (anak.length > 0 && aktif) {
+      if (anak.length > 0) {
         setSelectedAnak(anak[0]);
-        await fetchNilai(anak[0].id, aktif.id);
+        if (aktif) {
+          await fetchNilai(anak[0].id, aktif.id);
+        }
       }
     } catch (e) {
       console.error('Error:', e);
@@ -61,9 +62,15 @@ export default function NilaiAnak() {
   }
 
   async function handleChange(anakId, semesterId) {
-    const anak = anakList.find(a => a.id === Number(anakId));
-    setSelectedAnak(anak);
-    await fetchNilai(Number(anakId), Number(semesterId));
+    const numericAnakId = Number(anakId);
+    const numericSemId = Number(semesterId);
+    const anak = anakList.find(a => a.id === numericAnakId) || selectedAnak;
+    setSelectedAnak(anak || null);
+    if (numericAnakId && numericSemId) {
+      await fetchNilai(numericAnakId, numericSemId);
+    } else {
+      setNilaiData(null);
+    }
   }
 
   if (loading) return <div className="flex items-center justify-center h-96"><LoadingSpinner size="lg" /></div>;

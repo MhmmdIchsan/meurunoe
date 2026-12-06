@@ -13,6 +13,14 @@ const TYPES = [
   { value: 'nilai', label: 'Laporan Nilai', desc: 'Nilai & predikat siswa per kelas', icon: '📝' },
 ];
 
+function tentukanPredikat(val) {
+  if (val >= 90) return 'A';
+  if (val >= 80) return 'B';
+  if (val >= 70) return 'C';
+  if (val >= 60) return 'D';
+  return 'E';
+}
+
 export default function LaporanList() {
   const [kelasList, setKelasList] = useState([]);
   const [semesterList, setSemesterList] = useState([]);
@@ -44,9 +52,8 @@ export default function LaporanList() {
 
       const rawKelas = kelasRes.data;
       setKelasList(Array.isArray(rawKelas) ? rawKelas : (rawKelas?.data || []));
-    } catch (e) {
-      console.error('Error:', e);
-      setErrMsg('Gagal memuat data');
+    } catch {
+      setErrMsg('Gagal memuat data kelas dan semester');
     } finally {
       setLoading(false);
     }
@@ -70,7 +77,11 @@ export default function LaporanList() {
         const res = await absensiService.getRekapKelas(selectedKelas, {
           semester_id: selectedSemester,
         });
-        const rekap = Array.isArray(res.data) ? res.data : (res.data?.data || []);
+        const rekap = res.data?.rekap || (Array.isArray(res.data) ? res.data : []);
+        if (rekap.length === 0) {
+          setErrMsg('Belum ada data rekap absensi pada kelas dan semester ini');
+          return;
+        }
 
         exportAbsensiToExcel({
           kelas: kelasObj,
@@ -78,43 +89,52 @@ export default function LaporanList() {
           rekapAbsensi: rekap,
         });
 
-        setSuccess('Laporan Absensi berhasil di-export!');
+        setSuccess('Laporan Absensi berhasil di-export ke Excel!');
       } else {
-        const siswaRes = await kelasService.getSiswaByKelas(selectedKelas);
-        const rawSiswa = siswaRes.data;
-        const siswa = Array.isArray(rawSiswa) ? rawSiswa : (rawSiswa?.siswa || []);
+        const [siswaRes, nilaiRes] = await Promise.all([
+          kelasService.getSiswaByKelas(selectedKelas),
+          nilaiService.getAll({ kelas_id: selectedKelas, semester_id: selectedSemester }),
+        ]);
 
-        const nilaiPromises = siswa.map(s =>
-          nilaiService.getNilaiSiswa(s.id, { semester_id: selectedSemester })
-            .then(res => ({
-              siswa: s,
-              nilai: res.data?.nilai || [],
-              rata_rata: res.data?.rata_rata || 0,
-              predikat: res.data?.predikat_umum || '-',
-            }))
-            .catch(() => ({
-              siswa: s,
-              nilai: [],
-              rata_rata: 0,
-              predikat: '-',
-            }))
-        );
-        const nilaiData = await Promise.all(nilaiPromises);
+        const siswa = Array.isArray(siswaRes.data) ? siswaRes.data : (siswaRes.data?.siswa || []);
+        const allNilai = Array.isArray(nilaiRes.data) ? nilaiRes.data : [];
+
+        if (siswa.length === 0) {
+          setErrMsg('Belum ada siswa pada kelas ini');
+          return;
+        }
+
+        const nilaiBySiswa = {};
+        allNilai.forEach(n => {
+          if (!nilaiBySiswa[n.siswa_id]) nilaiBySiswa[n.siswa_id] = [];
+          nilaiBySiswa[n.siswa_id].push(n);
+        });
+
+        const nilaiData = siswa.map(s => {
+          const list = nilaiBySiswa[s.id] || [];
+          const avg = list.length > 0
+            ? list.reduce((sum, n) => sum + Number(n.nilai_akhir || 0), 0) / list.length
+            : 0;
+          return {
+            siswa: s,
+            nilai: list,
+            rata_rata: avg,
+            predikat: list.length > 0 ? tentukanPredikat(avg) : '-',
+          };
+        });
 
         exportNilaiToExcel({
           kelas: kelasObj,
           semester: semesterObj,
-          nilaiData: nilaiData,
+          nilaiData,
         });
 
-        setSuccess('Laporan Nilai berhasil di-export!');
+        setSuccess('Laporan Nilai berhasil di-export ke Excel!');
       }
 
       setTimeout(() => setSuccess(''), 4000);
     } catch (e) {
-      console.error('Error:', e);
-      const msg = e.response?.data?.message || e.message || 'Gagal generate laporan';
-      setErrMsg(msg);
+      setErrMsg(e.response?.data?.message || e.message || 'Gagal generate laporan');
     } finally {
       setGenerating(false);
     }
@@ -139,13 +159,13 @@ export default function LaporanList() {
       {errMsg && <Alert type="error" message={errMsg} onClose={() => setErrMsg('')} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Type Selector */}
         <div className="space-y-4">
           <h3 className="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
             📄 Jenis Laporan
           </h3>
           {TYPES.map(t => (
             <button
+              type="button"
               key={t.value}
               onClick={() => { setLaporanType(t.value); setErrMsg(''); setSuccess(''); }}
               className={`w-full p-5 rounded-2xl border-2 text-left transition-all duration-200 ${
@@ -171,17 +191,13 @@ export default function LaporanList() {
           ))}
 
           <div className="p-4 rounded-2xl bg-blue-50 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/40 text-sm text-blue-800 dark:text-blue-300">
-            <strong>💡 Info:</strong> Laporan yang dipilih akan di-export ke format Excel.
-            Klik <strong>Export</strong> untuk mengunduh file.
+            <strong>💡 Info:</strong> Laporan yang dipilih akan di-export ke format Excel (.xlsx).
           </div>
         </div>
 
-        {/* Input Card */}
         <div className="lg:col-span-2 card p-6 sm:p-8 border border-slate-200 dark:border-slate-800 shadow-xl bg-white dark:bg-slate-900 rounded-3xl">
           <div className="flex items-center gap-3 mb-6">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl">
-              ⚙️
-            </div>
+            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center text-xl">⚙️</div>
             <div>
               <h3 className="font-extrabold text-slate-900 dark:text-white">{currentType?.label}</h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">Lengkapi parameter di bawah untuk membuat laporan</p>
@@ -228,15 +244,17 @@ export default function LaporanList() {
 
             <div className="flex flex-col sm:flex-row justify-end gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => { setSelectedKelas(''); setSuccess(''); setErrMsg(''); }}
                 className="btn-secondary"
               >
                 🔄 Reset
               </button>
               <button
+                type="button"
                 onClick={handleGenerate}
                 disabled={generating || !selectedKelas || !selectedSemester}
-                className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-sm shadow-md shadow-emerald-600/20 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 disabled:opacity-50 disabled:pointer-events-none"
+                className="px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-500 hover:from-emerald-500 hover:to-teal-400 text-white font-bold text-sm shadow-md shadow-emerald-600/20 transition-all disabled:opacity-50 disabled:pointer-events-none"
               >
                 {generating ? '⏳ Generating...' : `📊 Export ${currentType?.label.split(' ')[1] || 'Laporan'} ke Excel`}
               </button>

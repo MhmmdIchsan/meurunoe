@@ -1,13 +1,7 @@
 import * as XLSX from 'xlsx';
 
-/**
- * Export Rekap Absensi ke Excel
- */
-export function exportAbsensiToExcel(options) {
-  const { kelas, semester, rekapAbsensi } = options;
-
-  // Prepare data
-  const data = rekapAbsensi.map((r, i) => ({
+export function buildAbsensiRows(rekapAbsensi = []) {
+  return rekapAbsensi.map((r, i) => ({
     'No': i + 1,
     'NISN': r.nisn || '-',
     'Nama Siswa': r.nama || '-',
@@ -16,44 +10,77 @@ export function exportAbsensiToExcel(options) {
     'Izin': r.izin || 0,
     'Sakit': r.sakit || 0,
     'Alfa': r.alfa || 0,
-    '% Kehadiran': (r.persentase_hadir || 0).toFixed(1) + '%',
+    '% Kehadiran': `${Number(r.persentase_hadir || 0).toFixed(1)}%`,
   }));
+}
 
-  // Create worksheet
-  const ws = XLSX.utils.json_to_sheet(data);
+export function buildNilaiRows(nilaiData = []) {
+  const rows = [];
+  nilaiData.forEach(({ siswa, nilai = [], rata_rata = 0, predikat = '-' }) => {
+    rows.push({
+      'Nama Siswa': siswa?.nama || '-',
+      'NISN': siswa?.nisn || '-',
+      'Mata Pelajaran': 'RINGKASAN',
+      'Harian': '',
+      'UTS': '',
+      'UAS': '',
+      'Akhir': Number(rata_rata || 0).toFixed(2),
+      'Predikat': predikat || '-',
+    });
 
-  // Set column widths
+    nilai.forEach(n => {
+      rows.push({
+        'Nama Siswa': '',
+        'NISN': '',
+        'Mata Pelajaran': n.mata_pelajaran?.nama || '-',
+        'Harian': Number(n.nilai_harian || 0).toFixed(1),
+        'UTS': Number(n.nilai_uts || 0).toFixed(1),
+        'UAS': Number(n.nilai_uas || 0).toFixed(1),
+        'Akhir': Number(n.nilai_akhir || 0).toFixed(2),
+        'Predikat': n.predikat || '-',
+      });
+    });
+
+    rows.push({});
+  });
+  return rows;
+}
+
+/**
+ * Export Rekap Absensi ke Excel (header judul di A1:A2, tabel mulai A4 agar tidak menimpa baris 1–2)
+ */
+export function exportAbsensiToExcel(options) {
+  const { kelas, semester, rekapAbsensi } = options;
+  const data = buildAbsensiRows(rekapAbsensi);
+
+  const ws = XLSX.utils.aoa_to_sheet([
+    [`Rekap Absensi Kelas ${kelas?.nama || '-'}`],
+    [`Semester ${semester?.nama || '-'} • ${semester?.tahun_ajaran?.nama || '-'}`],
+    [],
+  ]);
+
+  XLSX.utils.sheet_add_json(ws, data, { origin: 'A4' });
+
   ws['!cols'] = [
-    { wch: 5 },  // No
-    { wch: 15 }, // NISN
-    { wch: 25 }, // Nama
-    { wch: 12 }, // Total
-    { wch: 8 },  // Hadir
-    { wch: 8 },  // Izin
-    { wch: 8 },  // Sakit
-    { wch: 8 },  // Alfa
-    { wch: 12 }, // %
+    { wch: 5 },
+    { wch: 15 },
+    { wch: 25 },
+    { wch: 15 },
+    { wch: 8 },
+    { wch: 8 },
+    { wch: 8 },
+    { wch: 8 },
+    { wch: 13 },
   ];
 
-  // Create workbook
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Rekap Absensi');
-
-  // Add header info
-  XLSX.utils.sheet_add_aoa(ws, [[
-    `Rekap Absensi Kelas ${kelas?.nama || '-'}`,
-  ]], { origin: 'A1' });
-  XLSX.utils.sheet_add_aoa(ws, [[
-    `Semester ${semester?.nama || '-'} • ${semester?.tahun_ajaran?.nama || '-'}`,
-  ]], { origin: 'A2' });
-
-  // Merge cells for header
   ws['!merges'] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: 8 } },
     { s: { r: 1, c: 0 }, e: { r: 1, c: 8 } },
   ];
 
-  // Download
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, 'Rekap Absensi');
+
   const filename = `Absensi_${kelas?.nama || 'Kelas'}_${semester?.nama || 'Semester'}.xlsx`;
   XLSX.writeFile(wb, filename);
 }
@@ -63,48 +90,30 @@ export function exportAbsensiToExcel(options) {
  */
 export function exportNilaiToExcel(options) {
   const { kelas, semester, nilaiData } = options;
+  const rows = buildNilaiRows(nilaiData);
 
-  // Prepare data
-  const rows = [];
-  
-  nilaiData.forEach(({ siswa, nilai, rata_rata, predikat }) => {
-    // Header siswa
-    rows.push({
-      'Nama Siswa': siswa.nama,
-      'NISN': siswa.nisn,
-      'Rata-rata': rata_rata.toFixed(2),
-      'Predikat': predikat,
-    });
+  const ws = XLSX.utils.aoa_to_sheet([
+    [`Daftar Nilai Kelas ${kelas?.nama || '-'}`],
+    [`Semester ${semester?.nama || '-'} • ${semester?.tahun_ajaran?.nama || '-'}`],
+    [],
+  ]);
 
-    // Nilai per mapel
-    nilai.forEach(n => {
-      rows.push({
-        'Nama Siswa': '',
-        'NISN': '',
-        'Mata Pelajaran': n.mata_pelajaran?.nama || '-',
-        'Harian': n.nilai_harian.toFixed(0),
-        'UTS': n.nilai_uts.toFixed(0),
-        'UAS': n.nilai_uas.toFixed(0),
-        'Akhir': n.nilai_akhir.toFixed(2),
-        'Predikat': n.predikat || '-',
-      });
-    });
-
-    // Empty row sebagai separator
-    rows.push({});
-  });
-
-  const ws = XLSX.utils.json_to_sheet(rows);
+  XLSX.utils.sheet_add_json(ws, rows, { origin: 'A4' });
 
   ws['!cols'] = [
     { wch: 25 },
     { wch: 15 },
-    { wch: 25 },
+    { wch: 28 },
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
     { wch: 10 },
+  ];
+
+  ws['!merges'] = [
+    { s: { r: 0, c: 0 }, e: { r: 0, c: 7 } },
+    { s: { r: 1, c: 0 }, e: { r: 1, c: 7 } },
   ];
 
   const wb = XLSX.utils.book_new();
