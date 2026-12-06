@@ -4,8 +4,6 @@ import { nilaiService } from '../../services/nilaiService';
 import { kelasService } from '../../services/kelasService';
 import { mataPelajaranService } from '../../services/matapelajaranService';
 import { semesterService } from '../../services/semesterService';
-import { useAuth, extractRole } from '../../context/AuthContext';
-import { notifyNilaiUpdated } from '../../utils/notifications';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import Modal from '../../components/Common/Modal';
 import Alert from '../../components/Common/Alert';
@@ -13,10 +11,6 @@ import EmptyState from '../../components/Common/EmptyState';
 import PageHeader from '../../components/Common/PageHeader';
 
 export default function NilaiInput() {
-  const { user } = useAuth();
-  const role = extractRole(user);
-  const [searchParams] = useSearchParams();
-
   const [step, setStep] = useState(1); // 1: Pilih Kelas & Mapel, 2: Input Nilai
   const [kelasList, setKelasList]       = useState([]);
   const [mapelList, setMapelList]       = useState([]);
@@ -84,8 +78,9 @@ export default function NilaiInput() {
       const siswa = Array.isArray(rawSiswa) ? rawSiswa : (rawSiswa?.siswa || []);
       setSiswaList(siswa);
 
-      // Fetch nilai yang sudah ada
+      // Fetch nilai yang sudah ada untuk kelas, mapel & semester ini
       const nilaiRes = await nilaiService.getAll({
+        kelas_id: selectedKelas,
         mata_pelajaran_id: selectedMapel,
         semester_id: selectedSemester,
       });
@@ -123,9 +118,9 @@ export default function NilaiInput() {
     const existing = nilaiData[siswa.id];
     if (existing) {
       setForm({
-        nilai_harian: existing.nilai_harian || '',
-        nilai_uts: existing.nilai_uts || '',
-        nilai_uas: existing.nilai_uas || '',
+        nilai_harian: existing.nilai_harian ?? '',
+        nilai_uts: existing.nilai_uts ?? '',
+        nilai_uas: existing.nilai_uas ?? '',
       });
     } else {
       setForm({ nilai_harian: '', nilai_uts: '', nilai_uas: '' });
@@ -173,10 +168,6 @@ export default function NilaiInput() {
           predikat: newNilai.predikat,
         },
       }));
-
-      const kelasObj = kelasList.find(k => k.id === Number(selectedKelas));
-      const mapelObj = mapelList.find(m => m.id === Number(selectedMapel));
-      notifyNilaiUpdated(mapelObj?.nama || 'Mata Pelajaran', kelasObj?.nama || 'Kelas');
 
       setSuccess(`Nilai ${editingSiswa.nama} berhasil disimpan`);
       setShowModal(false);

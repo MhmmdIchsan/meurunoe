@@ -19,8 +19,8 @@ type CreateJadwalRequest struct {
 	MataPelajaranID uint   `json:"mata_pelajaran_id" binding:"required"`
 	SemesterID      uint   `json:"semester_id" binding:"required"`
 	HariKe          int    `json:"hari_ke" binding:"required,min=1,max=6"`
-	JamMulai        string `json:"jam_mulai" binding:"required"`  // "07:00"
-	JamSelesai      string `json:"jam_selesai" binding:"required"` // "08:30"
+	JamMulai        string `json:"jam_mulai" binding:"required"`
+	JamSelesai      string `json:"jam_selesai" binding:"required"`
 }
 
 type UpdateJadwalRequest struct {
@@ -31,62 +31,66 @@ type UpdateJadwalRequest struct {
 	JamSelesai      string `json:"jam_selesai"`
 }
 
-// ── Helpers ───────────────────────────────────────────────────
-
-// func preloadJadwal(query interface{ Preload(string, ...interface{}) interface{ Find(interface{}, ...interface{}) interface{ Error error } } }) {
-// 	// helper placeholder — preload dilakukan inline
-// }
-
 // ── Handlers ──────────────────────────────────────────────────
 
-// GetJadwal godoc
-// @Summary Daftar jadwal (bisa filter semester, kelas, guru, hari)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param semester_id query int false "Filter semester"
-// @Param kelas_id query int false "Filter kelas"
-// @Param guru_id query int false "Filter guru"
-// @Param hari_ke query int false "Filter hari (1-6)"
-// @Router /jadwal [get]
 func GetJadwal(c *gin.Context) {
+	semID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	kelasID, hasKelas, ok := utils.ParseUintQuery(c, "kelas_id")
+	if !ok {
+		return
+	}
+	guruID, hasGuru, ok := utils.ParseUintQuery(c, "guru_id")
+	if !ok {
+		return
+	}
+	hariKe, hasHari, ok := utils.ParseUintQuery(c, "hari_ke")
+	if !ok {
+		return
+	}
+
 	query := config.DB.Model(&models.Jadwal{}).
 		Preload("Kelas.Jurusan").
 		Preload("Guru").
 		Preload("MataPelajaran").
 		Preload("Semester.TahunAjaran")
 
-	if v := c.Query("semester_id"); v != "" {
-		query = query.Where("semester_id = ?", v)
+	if hasSem {
+		query = query.Where("semester_id = ?", semID)
 	}
-	if v := c.Query("kelas_id"); v != "" {
-		query = query.Where("kelas_id = ?", v)
+	if hasKelas {
+		query = query.Where("kelas_id = ?", kelasID)
 	}
-	if v := c.Query("guru_id"); v != "" {
-		query = query.Where("guru_id = ?", v)
+	if hasGuru {
+		query = query.Where("guru_id = ?", guruID)
 	}
-	if v := c.Query("hari_ke"); v != "" {
-		query = query.Where("hari_ke = ?", v)
+	if hasHari {
+		query = query.Where("hari_ke = ?", hariKe)
 	}
 
 	var list []models.Jadwal
-	query.Order("hari_ke ASC, jam_mulai ASC").Find(&list)
+	if err := query.Order("hari_ke ASC, jam_mulai ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data jadwal")
+		return
+	}
 	utils.ResponseOK(c, "Daftar jadwal", list)
 }
 
-// GetJadwalByID godoc
-// @Summary Detail jadwal
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jadwal/{id} [get]
 func GetJadwalByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var j models.Jadwal
 	err := config.DB.
 		Preload("Kelas.Jurusan").
 		Preload("Guru").
 		Preload("MataPelajaran").
 		Preload("Semester.TahunAjaran").
-		First(&j, c.Param("id")).Error
+		First(&j, id).Error
 	if err != nil {
 		utils.ResponseNotFound(c, "Jadwal tidak ditemukan")
 		return
@@ -94,18 +98,16 @@ func GetJadwalByID(c *gin.Context) {
 	utils.ResponseOK(c, "Detail jadwal", j)
 }
 
-// GetJadwalKelas godoc
-// @Summary Jadwal mingguan satu kelas (dikelompokkan per hari)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param kelas_id path int true "Kelas ID"
-// @Param semester_id query int true "Semester ID"
-// @Router /jadwal/kelas/{kelas_id} [get]
 func GetJadwalKelas(c *gin.Context) {
-	kelasID, _ := strconv.ParseUint(c.Param("kelas_id"), 10, 64)
-	semesterID, _ := strconv.ParseUint(c.Query("semester_id"), 10, 64)
-
-	if semesterID == 0 {
+	kelasID, ok := utils.ParseUintParam(c, "kelas_id")
+	if !ok {
+		return
+	}
+	semesterID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	if !hasSem {
 		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
 		return
 	}
@@ -116,26 +118,24 @@ func GetJadwalKelas(c *gin.Context) {
 		return
 	}
 
-	jadwalPerHari := services.GetJadwalMingguanKelas(uint(kelasID), uint(semesterID))
+	jadwalPerHari := services.GetJadwalMingguanKelas(kelasID, semesterID)
 
 	utils.ResponseOK(c, "Jadwal kelas "+kelas.Nama, gin.H{
-		"kelas":          kelas,
+		"kelas":           kelas,
 		"jadwal_per_hari": jadwalPerHari,
 	})
 }
 
-// GetJadwalGuru godoc
-// @Summary Jadwal mengajar seorang guru (dikelompokkan per hari)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param guru_id path int true "Guru ID"
-// @Param semester_id query int true "Semester ID"
-// @Router /jadwal/guru/{guru_id} [get]
 func GetJadwalGuru(c *gin.Context) {
-	guruID, _ := strconv.ParseUint(c.Param("guru_id"), 10, 64)
-	semesterID, _ := strconv.ParseUint(c.Query("semester_id"), 10, 64)
-
-	if semesterID == 0 {
+	guruID, ok := utils.ParseUintParam(c, "guru_id")
+	if !ok {
+		return
+	}
+	semesterID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	if !hasSem {
 		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
 		return
 	}
@@ -146,9 +146,8 @@ func GetJadwalGuru(c *gin.Context) {
 		return
 	}
 
-	jadwalPerHari := services.GetJadwalMingguanGuru(uint(guruID), uint(semesterID))
+	jadwalPerHari := services.GetJadwalMingguanGuru(guruID, semesterID)
 
-	// Hitung total jam mengajar per minggu
 	totalSlot := 0
 	for _, slot := range jadwalPerHari {
 		totalSlot += len(slot)
@@ -161,39 +160,43 @@ func GetJadwalGuru(c *gin.Context) {
 	})
 }
 
-// GetJadwalSaya godoc
-// @Summary Jadwal pelajaran/mengajar milik user yang sedang login
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param semester_id query int true "Semester ID"
-// @Router /jadwal/saya [get]
 func GetJadwalSaya(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
-	semesterID, _ := strconv.ParseUint(c.Query("semester_id"), 10, 64)
-
-	if semesterID == 0 {
-		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
+	if claims == nil {
+		utils.ResponseUnauthorized(c, "Tidak terautentikasi")
 		return
+	}
+
+	semesterID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	if !hasSem {
+		// Fallback ke semester aktif bila tidak dikirim eksplisit
+		var semAktif models.Semester
+		if err := config.DB.Where("is_aktif = true").First(&semAktif).Error; err != nil {
+			utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
+			return
+		}
+		semesterID = semAktif.ID
 	}
 
 	switch claims.Role {
 	case models.RoleGuru, models.RoleWaliKelas:
-		// Cari data guru berdasarkan user_id
-		var guru models.Guru
-		if err := config.DB.Where("user_id = ?", claims.UserID).First(&guru).Error; err != nil {
+		guru, err := getGuruByUserID(claims.UserID)
+		if err != nil {
 			utils.ResponseNotFound(c, "Data guru tidak ditemukan")
 			return
 		}
-		jadwalPerHari := services.GetJadwalMingguanGuru(guru.ID, uint(semesterID))
+		jadwalPerHari := services.GetJadwalMingguanGuru(guru.ID, semesterID)
 		utils.ResponseOK(c, "Jadwal mengajar saya", gin.H{
 			"guru":            guru,
 			"jadwal_per_hari": jadwalPerHari,
 		})
 
 	case models.RoleSiswa:
-		// Cari data siswa → kelas → jadwal kelas
-		var siswa models.Siswa
-		if err := config.DB.Where("user_id = ?", claims.UserID).First(&siswa).Error; err != nil {
+		siswa, err := getSiswaByUserID(claims.UserID)
+		if err != nil {
 			utils.ResponseNotFound(c, "Data siswa tidak ditemukan")
 			return
 		}
@@ -201,8 +204,23 @@ func GetJadwalSaya(c *gin.Context) {
 			utils.ResponseBadRequest(c, "Siswa belum memiliki kelas", nil)
 			return
 		}
-		jadwalPerHari := services.GetJadwalMingguanKelas(*siswa.KelasID, uint(semesterID))
+		jadwalPerHari := services.GetJadwalMingguanKelas(*siswa.KelasID, semesterID)
 		utils.ResponseOK(c, "Jadwal pelajaran saya", gin.H{
+			"siswa":           siswa,
+			"jadwal_per_hari": jadwalPerHari,
+		})
+
+	case models.RoleOrangTua:
+		siswa, ok := resolveOrangTuaTargetSiswa(c, claims.UserID)
+		if !ok {
+			return
+		}
+		if siswa.KelasID == nil {
+			utils.ResponseBadRequest(c, "Anak belum memiliki kelas", nil)
+			return
+		}
+		jadwalPerHari := services.GetJadwalMingguanKelas(*siswa.KelasID, semesterID)
+		utils.ResponseOK(c, "Jadwal pelajaran anak", gin.H{
 			"siswa":           siswa,
 			"jadwal_per_hari": jadwalPerHari,
 		})
@@ -212,11 +230,6 @@ func GetJadwalSaya(c *gin.Context) {
 	}
 }
 
-// ValidasiJadwal godoc
-// @Summary Cek apakah slot jadwal bentrok (dry-run, tanpa menyimpan)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Router /jadwal/validasi [post]
 func ValidasiJadwal(c *gin.Context) {
 	var req CreateJadwalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -224,6 +237,10 @@ func ValidasiJadwal(c *gin.Context) {
 		return
 	}
 
+	if !utils.IsValidHHMM(req.JamMulai) || !utils.IsValidHHMM(req.JamSelesai) {
+		utils.ResponseBadRequest(c, "Format jam harus HH:MM (contoh: 07:30)", nil)
+		return
+	}
 	if req.JamMulai >= req.JamSelesai {
 		utils.ResponseBadRequest(c, "Jam mulai harus lebih awal dari jam selesai", nil)
 		return
@@ -235,18 +252,13 @@ func ValidasiJadwal(c *gin.Context) {
 	)
 
 	if hasil.AdaKonflik {
-		utils.ResponseBadRequest(c, "Jadwal bentrok terdeteksi", hasil)
+		utils.ResponseConflict(c, "Jadwal bentrok terdeteksi", hasil)
 		return
 	}
 
 	utils.ResponseOK(c, "Tidak ada konflik, jadwal aman untuk disimpan", hasil)
 }
 
-// CreateJadwal godoc
-// @Summary Buat jadwal baru (dengan validasi bentrok otomatis)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Router /jadwal [post]
 func CreateJadwal(c *gin.Context) {
 	var req CreateJadwalRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -254,28 +266,25 @@ func CreateJadwal(c *gin.Context) {
 		return
 	}
 
-	// Validasi jam
+	if !utils.IsValidHHMM(req.JamMulai) || !utils.IsValidHHMM(req.JamSelesai) {
+		utils.ResponseBadRequest(c, "Format jam harus HH:MM (contoh: 07:30)", nil)
+		return
+	}
 	if req.JamMulai >= req.JamSelesai {
 		utils.ResponseBadRequest(c, "Jam mulai harus lebih awal dari jam selesai", nil)
 		return
 	}
 
-	// Validasi FK
 	if err := validateJadwalFK(c, req.KelasID, req.GuruID, req.MataPelajaranID, req.SemesterID); err != nil {
 		return
 	}
 
-	// ── Cek bentrok ───────────────────────────────────────────
 	hasil := services.ValidasiKonflikJadwal(
 		req.SemesterID, req.KelasID, req.GuruID,
 		req.HariKe, req.JamMulai, req.JamSelesai, 0,
 	)
 	if hasil.AdaKonflik {
-		c.JSON(409, utils.APIResponse{
-			Success: false,
-			Message: "Gagal menyimpan jadwal — ditemukan bentrok",
-			Errors:  hasil,
-		})
+		utils.ResponseConflict(c, "Gagal menyimpan jadwal — ditemukan bentrok", hasil)
 		return
 	}
 
@@ -293,6 +302,7 @@ func CreateJadwal(c *gin.Context) {
 		return
 	}
 
+	middlewares.SetAuditEntityID(c, jadwal.ID)
 	config.DB.
 		Preload("Kelas.Jurusan").Preload("Guru").
 		Preload("MataPelajaran").Preload("Semester.TahunAjaran").
@@ -301,15 +311,14 @@ func CreateJadwal(c *gin.Context) {
 	utils.ResponseCreated(c, "Jadwal berhasil dibuat", jadwal)
 }
 
-// UpdateJadwal godoc
-// @Summary Update jadwal (dengan re-validasi bentrok)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jadwal/{id} [put]
 func UpdateJadwal(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var jadwal models.Jadwal
-	if err := config.DB.First(&jadwal, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&jadwal, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Jadwal tidak ditemukan")
 		return
 	}
@@ -320,13 +329,22 @@ func UpdateJadwal(c *gin.Context) {
 		return
 	}
 
-	// Gabungkan nilai lama dengan nilai baru untuk validasi
 	guruID := jadwal.GuruID
 	if req.GuruID != 0 {
+		var guru models.Guru
+		if err := config.DB.First(&guru, req.GuruID).Error; err != nil {
+			utils.ResponseBadRequest(c, "Guru tidak ditemukan", nil)
+			return
+		}
 		guruID = req.GuruID
 	}
 	mapelID := jadwal.MataPelajaranID
 	if req.MataPelajaranID != 0 {
+		var mp models.MataPelajaran
+		if err := config.DB.First(&mp, req.MataPelajaranID).Error; err != nil {
+			utils.ResponseBadRequest(c, "Mata pelajaran tidak ditemukan", nil)
+			return
+		}
 		mapelID = req.MataPelajaranID
 	}
 	hariKe := jadwal.HariKe
@@ -342,22 +360,21 @@ func UpdateJadwal(c *gin.Context) {
 		jamSelesai = req.JamSelesai
 	}
 
+	if !utils.IsValidHHMM(jamMulai) || !utils.IsValidHHMM(jamSelesai) {
+		utils.ResponseBadRequest(c, "Format jam harus HH:MM (contoh: 07:30)", nil)
+		return
+	}
 	if jamMulai >= jamSelesai {
 		utils.ResponseBadRequest(c, "Jam mulai harus lebih awal dari jam selesai", nil)
 		return
 	}
 
-	// Re-validasi dengan excludeID = jadwal.ID (kecualikan diri sendiri)
 	hasil := services.ValidasiKonflikJadwal(
 		jadwal.SemesterID, jadwal.KelasID, guruID,
 		hariKe, jamMulai, jamSelesai, jadwal.ID,
 	)
 	if hasil.AdaKonflik {
-		c.JSON(409, utils.APIResponse{
-			Success: false,
-			Message: "Update gagal — jadwal baru bentrok",
-			Errors:  hasil,
-		})
+		utils.ResponseConflict(c, "Update gagal — jadwal baru bentrok", hasil)
 		return
 	}
 
@@ -368,8 +385,12 @@ func UpdateJadwal(c *gin.Context) {
 		"jam_mulai":         jamMulai,
 		"jam_selesai":       jamSelesai,
 	}
-	config.DB.Model(&jadwal).Updates(updates)
+	if err := config.DB.Model(&jadwal).Updates(updates).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengupdate jadwal")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, jadwal.ID)
 	config.DB.
 		Preload("Kelas.Jurusan").Preload("Guru").
 		Preload("MataPelajaran").Preload("Semester.TahunAjaran").
@@ -378,20 +399,18 @@ func UpdateJadwal(c *gin.Context) {
 	utils.ResponseOK(c, "Jadwal berhasil diupdate", jadwal)
 }
 
-// DeleteJadwal godoc
-// @Summary Hapus jadwal
-// @Tags Jadwal
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /jadwal/{id} [delete]
 func DeleteJadwal(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var jadwal models.Jadwal
-	if err := config.DB.First(&jadwal, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&jadwal, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Jadwal tidak ditemukan")
 		return
 	}
 
-	// Cek apakah ada absensi terkait jadwal ini
 	var absensiCount int64
 	config.DB.Model(&models.Absensi{}).Where("jadwal_id = ?", jadwal.ID).Count(&absensiCount)
 	if absensiCount > 0 {
@@ -402,15 +421,25 @@ func DeleteJadwal(c *gin.Context) {
 		return
 	}
 
-	config.DB.Delete(&jadwal)
+	var pertemuanCount int64
+	config.DB.Model(&models.Pertemuan{}).Where("jadwal_id = ?", jadwal.ID).Count(&pertemuanCount)
+	if pertemuanCount > 0 {
+		utils.ResponseBadRequest(c,
+			"Jadwal tidak bisa dihapus karena sudah memiliki "+strconv.FormatInt(pertemuanCount, 10)+" pertemuan e-learning",
+			nil,
+		)
+		return
+	}
+
+	if err := config.DB.Delete(&jadwal).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus jadwal")
+		return
+	}
+
+	middlewares.SetAuditEntityID(c, jadwal.ID)
 	utils.ResponseOK(c, "Jadwal berhasil dihapus", nil)
 }
 
-// BulkCreateJadwal godoc
-// @Summary Buat beberapa jadwal sekaligus (batch)
-// @Tags Jadwal
-// @Security BearerAuth
-// @Router /jadwal/bulk [post]
 func BulkCreateJadwal(c *gin.Context) {
 	var req struct {
 		Jadwal []CreateJadwalRequest `json:"jadwal" binding:"required,min=1,max=50"`
@@ -421,11 +450,11 @@ func BulkCreateJadwal(c *gin.Context) {
 	}
 
 	type HasilItem struct {
-		Index   int                    `json:"index"`
-		Berhasil bool                  `json:"berhasil"`
-		Pesan   string                 `json:"pesan"`
-		Konflik *services.HasilValidasi `json:"konflik,omitempty"`
-		Jadwal  *models.Jadwal         `json:"jadwal,omitempty"`
+		Index    int                     `json:"index"`
+		Berhasil bool                    `json:"berhasil"`
+		Pesan    string                  `json:"pesan"`
+		Konflik  *services.HasilValidasi `json:"konflik,omitempty"`
+		Jadwal   *models.Jadwal          `json:"jadwal,omitempty"`
 	}
 
 	var results []HasilItem
@@ -434,7 +463,12 @@ func BulkCreateJadwal(c *gin.Context) {
 	for i, item := range req.Jadwal {
 		res := HasilItem{Index: i + 1}
 
-		// Validasi jam
+		if !utils.IsValidHHMM(item.JamMulai) || !utils.IsValidHHMM(item.JamSelesai) {
+			res.Berhasil = false
+			res.Pesan = "Format jam harus HH:MM"
+			results = append(results, res)
+			continue
+		}
 		if item.JamMulai >= item.JamSelesai {
 			res.Berhasil = false
 			res.Pesan = "Jam mulai harus lebih awal dari jam selesai"
@@ -442,7 +476,13 @@ func BulkCreateJadwal(c *gin.Context) {
 			continue
 		}
 
-		// Cek bentrok
+		if msg := checkJadwalFKExist(item.KelasID, item.GuruID, item.MataPelajaranID, item.SemesterID); msg != "" {
+			res.Berhasil = false
+			res.Pesan = msg
+			results = append(results, res)
+			continue
+		}
+
 		hasil := services.ValidasiKonflikJadwal(
 			item.SemesterID, item.KelasID, item.GuruID,
 			item.HariKe, item.JamMulai, item.JamSelesai, 0,
@@ -475,7 +515,7 @@ func BulkCreateJadwal(c *gin.Context) {
 
 	statusCode := 201
 	if berhasil < len(req.Jadwal) {
-		statusCode = 207 // Multi-status: sebagian berhasil
+		statusCode = 207
 	}
 
 	c.JSON(statusCode, utils.APIResponse{
@@ -487,26 +527,35 @@ func BulkCreateJadwal(c *gin.Context) {
 
 // ── Helpers ───────────────────────────────────────────────────
 
+func checkJadwalFKExist(kelasID, guruID, mapelID, semesterID uint) string {
+	var count int64
+	if config.DB.Model(&models.Kelas{}).Where("id = ?", kelasID).Count(&count); count == 0 {
+		return "Kelas tidak ditemukan"
+	}
+	if config.DB.Model(&models.Guru{}).Where("id = ?", guruID).Count(&count); count == 0 {
+		return "Guru tidak ditemukan"
+	}
+	if config.DB.Model(&models.MataPelajaran{}).Where("id = ?", mapelID).Count(&count); count == 0 {
+		return "Mata pelajaran tidak ditemukan"
+	}
+	if config.DB.Model(&models.Semester{}).Where("id = ?", semesterID).Count(&count); count == 0 {
+		return "Semester tidak ditemukan"
+	}
+	return ""
+}
+
 func validateJadwalFK(c *gin.Context, kelasID, guruID, mapelID, semesterID uint) error {
-	var kelas models.Kelas
-	if err := config.DB.First(&kelas, kelasID).Error; err != nil {
-		utils.ResponseBadRequest(c, "Kelas tidak ditemukan", nil)
-		return err
-	}
-	var guru models.Guru
-	if err := config.DB.First(&guru, guruID).Error; err != nil {
-		utils.ResponseBadRequest(c, "Guru tidak ditemukan", nil)
-		return err
-	}
-	var mp models.MataPelajaran
-	if err := config.DB.First(&mp, mapelID).Error; err != nil {
-		utils.ResponseBadRequest(c, "Mata pelajaran tidak ditemukan", nil)
-		return err
-	}
-	var sem models.Semester
-	if err := config.DB.First(&sem, semesterID).Error; err != nil {
-		utils.ResponseBadRequest(c, "Semester tidak ditemukan", nil)
-		return err
+	if msg := checkJadwalFKExist(kelasID, guruID, mapelID, semesterID); msg != "" {
+		utils.ResponseBadRequest(c, msg, nil)
+		return gormErrNotFound()
 	}
 	return nil
 }
+
+func gormErrNotFound() error {
+	return &fkError{}
+}
+
+type fkError struct{}
+
+func (*fkError) Error() string { return "foreign key tidak ditemukan" }

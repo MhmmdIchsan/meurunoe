@@ -55,6 +55,7 @@ export default function NilaiSiswa() {
     const semId = e.target.value;
     setSelectedSemester(semId);
     if (semId) fetchNilai(semId);
+    else setNilaiData(null);
   }
 
   const semesterObj = semesterList.find(s => s.id === Number(selectedSemester));

@@ -1,7 +1,8 @@
 package controllers
 
 import (
-	"strconv"
+	"fmt"
+	"math"
 
 	"github.com/gin-gonic/gin"
 	"sim-sekolah/app/middlewares"
@@ -23,60 +24,109 @@ type InputNilaiRequest struct {
 
 // ── Handlers ──────────────────────────────────────────────────
 
-// GetNilai godoc
-// @Summary Daftar nilai (bisa filter siswa, mapel, semester)
-// @Tags Nilai
-// @Security BearerAuth
-// @Param siswa_id query int false "Filter siswa"
-// @Param mata_pelajaran_id query int false "Filter mata pelajaran"
-// @Param semester_id query int false "Filter semester"
-// @Router /nilai [get]
 func GetNilai(c *gin.Context) {
+	claims := middlewares.GetCurrentUser(c)
+
+	siswaID, hasSiswa, ok := utils.ParseUintQuery(c, "siswa_id")
+	if !ok {
+		return
+	}
+	mapelID, hasMapel, ok := utils.ParseUintQuery(c, "mata_pelajaran_id")
+	if !ok {
+		return
+	}
+	semID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	kelasID, hasKelas, ok := utils.ParseUintQuery(c, "kelas_id")
+	if !ok {
+		return
+	}
+
 	query := config.DB.Model(&models.Nilai{}).
 		Preload("Siswa.Kelas").
 		Preload("MataPelajaran").
 		Preload("Semester.TahunAjaran")
 
-	if v := c.Query("siswa_id"); v != "" {
-		query = query.Where("siswa_id = ?", v)
+	// Batasi cakupan untuk siswa & orang tua (mencegah IDOR)
+	if claims != nil {
+		switch claims.Role {
+		case models.RoleSiswa:
+			siswa, err := getSiswaByUserID(claims.UserID)
+			if err != nil {
+				utils.ResponseOK(c, "Daftar nilai", []models.Nilai{})
+				return
+			}
+			query = query.Where("nilais.siswa_id = ?", siswa.ID)
+		case models.RoleOrangTua:
+			ot, err := getOrangTuaByUserID(claims.UserID)
+			if err != nil {
+				utils.ResponseOK(c, "Daftar nilai", []models.Nilai{})
+				return
+			}
+			var links []models.OrangTuaSiswa
+			config.DB.Where("orang_tua_id = ?", ot.ID).Find(&links)
+			if len(links) == 0 {
+				utils.ResponseOK(c, "Daftar nilai", []models.Nilai{})
+				return
+			}
+			allowedIDs := make([]uint, len(links))
+			for i, l := range links {
+				allowedIDs[i] = l.SiswaID
+			}
+			query = query.Where("nilais.siswa_id IN ?", allowedIDs)
+		}
 	}
-	if v := c.Query("mata_pelajaran_id"); v != "" {
-		query = query.Where("mata_pelajaran_id = ?", v)
+
+	if hasSiswa {
+		query = query.Where("nilais.siswa_id = ?", siswaID)
 	}
-	if v := c.Query("semester_id"); v != "" {
-		query = query.Where("semester_id = ?", v)
+	if hasMapel {
+		query = query.Where("nilais.mata_pelajaran_id = ?", mapelID)
+	}
+	if hasSem {
+		query = query.Where("nilais.semester_id = ?", semID)
+	}
+	if hasKelas {
+		query = query.Joins("JOIN siswas ON siswas.id = nilais.siswa_id AND siswas.deleted_at IS NULL").
+			Where("siswas.kelas_id = ?", kelasID)
 	}
 
 	var list []models.Nilai
-	query.Order("semester_id DESC, siswa_id ASC").Find(&list)
+	if err := query.Order("nilais.semester_id DESC, nilais.siswa_id ASC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data nilai")
+		return
+	}
 	utils.ResponseOK(c, "Daftar nilai", list)
 }
 
-// GetNilaiByID godoc
-// @Summary Detail nilai
-// @Tags Nilai
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /nilai/{id} [get]
 func GetNilaiByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var nilai models.Nilai
 	err := config.DB.
 		Preload("Siswa.Kelas").
 		Preload("MataPelajaran").
 		Preload("Semester.TahunAjaran").
-		First(&nilai, c.Param("id")).Error
+		First(&nilai, id).Error
 	if err != nil {
 		utils.ResponseNotFound(c, "Data nilai tidak ditemukan")
 		return
 	}
+
+	claims := middlewares.GetCurrentUser(c)
+	if !canAccessSiswaData(claims, nilai.SiswaID) {
+		utils.ResponseForbidden(c, "Anda tidak memiliki akses ke nilai ini")
+		return
+	}
+
 	utils.ResponseOK(c, "Detail nilai", nilai)
 }
 
-// InputNilai godoc
-// @Summary Input nilai siswa (auto-hitung nilai akhir & predikat)
-// @Tags Nilai
-// @Security BearerAuth
-// @Router /nilai [post]
 func InputNilai(c *gin.Context) {
 	var req InputNilaiRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -84,7 +134,6 @@ func InputNilai(c *gin.Context) {
 		return
 	}
 
-	// Validasi FK
 	var siswa models.Siswa
 	if err := config.DB.First(&siswa, req.SiswaID).Error; err != nil {
 		utils.ResponseBadRequest(c, "Siswa tidak ditemukan", nil)
@@ -101,7 +150,6 @@ func InputNilai(c *gin.Context) {
 		return
 	}
 
-	// Cek duplikasi: 1 siswa 1 mapel 1 semester = 1 record nilai
 	var existing models.Nilai
 	err := config.DB.Where("siswa_id = ? AND mata_pelajaran_id = ? AND semester_id = ?",
 		req.SiswaID, req.MataPelajaranID, req.SemesterID).First(&existing).Error
@@ -110,9 +158,8 @@ func InputNilai(c *gin.Context) {
 		return
 	}
 
-	// Hitung nilai akhir dan predikat
-	nilaiAkhir := hitungNilaiAkhir(req.NilaiHarian, req.NilaiUTS, req.NilaiUAS)
-	predikat := tentukanPredikat(nilaiAkhir)
+	nilaiAkhir := HitungNilaiAkhir(req.NilaiHarian, req.NilaiUTS, req.NilaiUAS)
+	predikat := TentukanPredikat(nilaiAkhir)
 
 	nilai := models.Nilai{
 		SiswaID:         req.SiswaID,
@@ -124,89 +171,106 @@ func InputNilai(c *gin.Context) {
 		NilaiAkhir:      nilaiAkhir,
 		Predikat:        predikat,
 	}
-	config.DB.Create(&nilai)
-	config.DB.Preload("Siswa").Preload("MataPelajaran").Preload("Semester").First(&nilai, nilai.ID)
+	if err := config.DB.Create(&nilai).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menyimpan nilai")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, nilai.ID)
+
+	notifySiswaAndOrangTua(
+		siswa.ID,
+		models.NotifNilai,
+		"📝",
+		"Nilai Baru: "+mapel.Nama,
+		fmt.Sprintf("Nilai %s untuk %s: %.2f (Predikat %s)", mapel.Nama, siswa.Nama, nilaiAkhir, predikat),
+		"/nilai-saya",
+		"/nilai-anak",
+	)
+
+	config.DB.Preload("Siswa").Preload("MataPelajaran").Preload("Semester").First(&nilai, nilai.ID)
 	utils.ResponseCreated(c, "Nilai berhasil diinput", nilai)
 }
 
-// UpdateNilai godoc
-// @Summary Update nilai (auto-recalculate akhir & predikat)
-// @Tags Nilai
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /nilai/{id} [put]
 func UpdateNilai(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var nilai models.Nilai
-	if err := config.DB.First(&nilai, c.Param("id")).Error; err != nil {
+	if err := config.DB.Preload("Siswa").Preload("MataPelajaran").First(&nilai, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Data nilai tidak ditemukan")
 		return
 	}
 
 	var req struct {
-		NilaiHarian float64 `json:"nilai_harian" binding:"omitempty,min=0,max=100"`
-		NilaiUTS    float64 `json:"nilai_uts" binding:"omitempty,min=0,max=100"`
-		NilaiUAS    float64 `json:"nilai_uas" binding:"omitempty,min=0,max=100"`
+		NilaiHarian *float64 `json:"nilai_harian" binding:"omitempty,min=0,max=100"`
+		NilaiUTS    *float64 `json:"nilai_uts" binding:"omitempty,min=0,max=100"`
+		NilaiUAS    *float64 `json:"nilai_uas" binding:"omitempty,min=0,max=100"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
 		return
 	}
 
-	// Update nilai komponen
-	if req.NilaiHarian > 0 {
-		nilai.NilaiHarian = req.NilaiHarian
+	if req.NilaiHarian != nil {
+		nilai.NilaiHarian = *req.NilaiHarian
 	}
-	if req.NilaiUTS > 0 {
-		nilai.NilaiUTS = req.NilaiUTS
+	if req.NilaiUTS != nil {
+		nilai.NilaiUTS = *req.NilaiUTS
 	}
-	if req.NilaiUAS > 0 {
-		nilai.NilaiUAS = req.NilaiUAS
+	if req.NilaiUAS != nil {
+		nilai.NilaiUAS = *req.NilaiUAS
 	}
 
-	// Recalculate
-	nilai.NilaiAkhir = hitungNilaiAkhir(nilai.NilaiHarian, nilai.NilaiUTS, nilai.NilaiUAS)
-	nilai.Predikat = tentukanPredikat(nilai.NilaiAkhir)
+	nilai.NilaiAkhir = HitungNilaiAkhir(nilai.NilaiHarian, nilai.NilaiUTS, nilai.NilaiUAS)
+	nilai.Predikat = TentukanPredikat(nilai.NilaiAkhir)
 
-	config.DB.Save(&nilai)
+	if err := config.DB.Save(&nilai).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengupdate nilai")
+		return
+	}
+
+	middlewares.SetAuditEntityID(c, nilai.ID)
+
+	notifySiswaAndOrangTua(
+		nilai.SiswaID,
+		models.NotifNilai,
+		"📝",
+		"Nilai Diperbarui: "+nilai.MataPelajaran.Nama,
+		fmt.Sprintf("Nilai %s untuk %s diperbarui menjadi %.2f (Predikat %s)", nilai.MataPelajaran.Nama, nilai.Siswa.Nama, nilai.NilaiAkhir, nilai.Predikat),
+		"/nilai-saya",
+		"/nilai-anak",
+	)
+
 	config.DB.Preload("Siswa").Preload("MataPelajaran").Preload("Semester").First(&nilai, nilai.ID)
 	utils.ResponseOK(c, "Nilai berhasil diupdate", nilai)
 }
 
-// DeleteNilai godoc
-// @Summary Hapus nilai
-// @Tags Nilai
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /nilai/{id} [delete]
 func DeleteNilai(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var nilai models.Nilai
-	if err := config.DB.First(&nilai, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&nilai, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Data nilai tidak ditemukan")
 		return
 	}
-	config.DB.Delete(&nilai)
-	utils.ResponseOK(c, "Nilai berhasil dihapus", nil)
-}
-
-// ── Rekap & Rapor ─────────────────────────────────────────────
-
-// GetNilaiSiswa godoc
-// @Summary Daftar nilai seorang siswa dalam satu semester
-// @Tags Nilai
-// @Security BearerAuth
-// @Param siswa_id path int true "Siswa ID"
-// @Param semester_id query int true "Semester ID"
-// @Router /nilai/siswa/{siswa_id} [get]
-func GetNilaiSiswa(c *gin.Context) {
-	siswaID := c.Param("siswa_id")
-	semesterID := c.Query("semester_id")
-
-	if semesterID == "" {
-		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
+	if err := config.DB.Delete(&nilai).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghapus nilai")
 		return
 	}
 
+	middlewares.SetAuditEntityID(c, nilai.ID)
+	utils.ResponseOK(c, "Nilai berhasil dihapus", nil)
+}
+
+// ── Rekap & Personal ──────────────────────────────────────────
+
+func buildNilaiSiswaResponse(c *gin.Context, siswaID, semesterID uint) {
 	var siswa models.Siswa
 	if err := config.DB.Preload("Kelas.Jurusan").First(&siswa, siswaID).Error; err != nil {
 		utils.ResponseNotFound(c, "Siswa tidak ditemukan")
@@ -214,70 +278,105 @@ func GetNilaiSiswa(c *gin.Context) {
 	}
 
 	var nilaiList []models.Nilai
-	config.DB.
+	if err := config.DB.
 		Preload("MataPelajaran").
 		Where("siswa_id = ? AND semester_id = ?", siswaID, semesterID).
 		Order("mata_pelajaran_id ASC").
-		Find(&nilaiList)
+		Find(&nilaiList).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil nilai siswa")
+		return
+	}
 
-	// Hitung rata-rata
 	total := 0.0
 	for _, n := range nilaiList {
 		total += n.NilaiAkhir
 	}
 	rataRata := 0.0
+	predikatUmum := "-"
 	if len(nilaiList) > 0 {
-		rataRata = total / float64(len(nilaiList))
+		rataRata = math.Round((total/float64(len(nilaiList)))*100) / 100
+		predikatUmum = TentukanPredikat(rataRata)
 	}
 
 	utils.ResponseOK(c, "Daftar nilai siswa", gin.H{
-		"siswa":          siswa,
-		"nilai":          nilaiList,
-		"total_mapel":    len(nilaiList),
-		"rata_rata":      rataRata,
-		"predikat_umum":  tentukanPredikat(rataRata),
+		"siswa":         siswa,
+		"nilai":         nilaiList,
+		"total_mapel":   len(nilaiList),
+		"rata_rata":     rataRata,
+		"predikat_umum": predikatUmum,
 	})
 }
 
-// GetNilaiSaya godoc
-// @Summary Nilai untuk siswa yang sedang login
-// @Tags Nilai
-// @Security BearerAuth
-// @Param semester_id query int true "Semester ID"
-// @Router /nilai/saya [get]
-func GetNilaiSaya(c *gin.Context) {
-	claims := middlewares.GetCurrentUser(c)
-	semesterID := c.Query("semester_id")
-
-	if semesterID == "" {
+func GetNilaiSiswa(c *gin.Context) {
+	siswaID, ok := utils.ParseUintParam(c, "siswa_id")
+	if !ok {
+		return
+	}
+	semesterID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	if !hasSem {
 		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
 		return
 	}
 
-	if claims.Role != models.RoleSiswa {
-		utils.ResponseForbidden(c, "Endpoint ini hanya untuk siswa")
+	claims := middlewares.GetCurrentUser(c)
+	if !canAccessSiswaData(claims, siswaID) {
+		utils.ResponseForbidden(c, "Anda tidak memiliki akses ke nilai siswa ini")
 		return
 	}
 
-	var siswa models.Siswa
-	if err := config.DB.Where("user_id = ?", claims.UserID).First(&siswa).Error; err != nil {
-		utils.ResponseNotFound(c, "Data siswa tidak ditemukan")
+	buildNilaiSiswaResponse(c, siswaID, semesterID)
+}
+
+func GetNilaiSaya(c *gin.Context) {
+	claims := middlewares.GetCurrentUser(c)
+	if claims == nil {
+		utils.ResponseUnauthorized(c, "Tidak terautentikasi")
 		return
 	}
 
-	c.Params = append(c.Params, gin.Param{Key: "siswa_id", Value: strconv.Itoa(int(siswa.ID))})
-	GetNilaiSiswa(c)
+	semesterID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	if !hasSem {
+		utils.ResponseBadRequest(c, "Parameter semester_id wajib diisi", nil)
+		return
+	}
+
+	switch claims.Role {
+	case models.RoleSiswa:
+		siswa, err := getSiswaByUserID(claims.UserID)
+		if err != nil {
+			utils.ResponseNotFound(c, "Data siswa tidak ditemukan")
+			return
+		}
+		buildNilaiSiswaResponse(c, siswa.ID, semesterID)
+
+	case models.RoleOrangTua:
+		siswa, ok := resolveOrangTuaTargetSiswa(c, claims.UserID)
+		if !ok {
+			return
+		}
+		buildNilaiSiswaResponse(c, siswa.ID, semesterID)
+
+	default:
+		utils.ResponseForbidden(c, "Role ini tidak memiliki nilai personal")
+	}
 }
 
 // ── Helper Functions ──────────────────────────────────────────
 
-// hitungNilaiAkhir dengan bobot: Harian 40%, UTS 30%, UAS 30%
-func hitungNilaiAkhir(harian, uts, uas float64) float64 {
-	return (harian * 0.4) + (uts * 0.3) + (uas * 0.3)
+// HitungNilaiAkhir dengan bobot: Harian 40%, UTS 30%, UAS 30% (dibulatkan 2 desimal)
+func HitungNilaiAkhir(harian, uts, uas float64) float64 {
+	raw := (harian * 0.4) + (uts * 0.3) + (uas * 0.3)
+	return math.Round(raw*100) / 100
 }
 
-// tentukanPredikat berdasarkan nilai akhir
-func tentukanPredikat(nilaiAkhir float64) string {
+// TentukanPredikat berdasarkan nilai akhir
+func TentukanPredikat(nilaiAkhir float64) string {
 	if nilaiAkhir >= 90 {
 		return "A"
 	} else if nilaiAkhir >= 80 {

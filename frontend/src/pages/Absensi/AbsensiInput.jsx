@@ -17,8 +17,6 @@ const STATUS_OPTIONS = [
   { value: 'alfa', label: 'Alfa', color: 'bg-red-500' },
 ];
 
-import { notifyAbsensiSaved } from '../../utils/notifications';
-
 export default function AbsensiInput() {
   const { user } = useAuth();
   const role = extractRole(user);
@@ -48,21 +46,21 @@ export default function AbsensiInput() {
       const aktif = semRes.data;
       setSemesterAktif(aktif);
 
-      // 2. Ambil jadwal mengajar guru
-      const jadwalRes = await jadwalService.getJadwalSaya({
-        semester_id: aktif?.id,
-      });
-      const raw = jadwalRes.data;
-      const jadwal = raw?.jadwal_per_hari;
-
-      // Flatten jadwal per hari jadi list
+      // 2. Ambil jadwal (admin lihat semua jadwal semester aktif; guru/wali lihat jadwal sendiri)
       let allJadwal = [];
-      if (jadwal) {
-        Object.values(jadwal).forEach(hariJadwal => {
-          if (Array.isArray(hariJadwal)) {
-            allJadwal = [...allJadwal, ...hariJadwal];
-          }
-        });
+      if (role === 'admin') {
+        const jadwalRes = await jadwalService.getAll(aktif ? { semester_id: aktif.id } : {});
+        allJadwal = Array.isArray(jadwalRes.data) ? jadwalRes.data : [];
+      } else {
+        const jadwalRes = await jadwalService.getJadwalSaya(aktif ? { semester_id: aktif.id } : {});
+        const jadwal = jadwalRes.data?.jadwal_per_hari;
+        if (jadwal) {
+          Object.values(jadwal).forEach(hariJadwal => {
+            if (Array.isArray(hariJadwal)) {
+              allJadwal = [...allJadwal, ...hariJadwal];
+            }
+          });
+        }
       }
       setJadwalList(allJadwal);
 
@@ -81,41 +79,49 @@ export default function AbsensiInput() {
     }
   }
 
+  async function loadExistingForDate(jadwalId, siswa, targetDate) {
+    const absensiRes = await absensiService.getAll({
+      jadwal_id: jadwalId,
+      tanggal: targetDate,
+    });
+    const existing = absensiRes.data;
+    const existingMap = {};
+    if (Array.isArray(existing)) {
+      existing.forEach(a => {
+        existingMap[a.siswa_id] = a.status;
+      });
+    }
+    const initData = {};
+    siswa.forEach(s => {
+      initData[s.id] = existingMap[s.id] || 'hadir';
+    });
+    setAbsensiData(initData);
+  }
+
   async function selectJadwal(jadwal) {
     setSelectedJadwal(jadwal);
     setLoading(true);
+    setErrMsg('');
     try {
-      // Ambil siswa di kelas
       const siswaRes = await kelasService.getSiswaByKelas(jadwal.kelas_id);
       const rawSiswa = siswaRes.data;
       const siswa = Array.isArray(rawSiswa) ? rawSiswa : (rawSiswa?.siswa || []);
       setSiswaList(siswa);
-
-      // Cek apakah sudah ada absensi untuk tanggal ini
-      const absensiRes = await absensiService.getAll({
-        jadwal_id: jadwal.id,
-        tanggal: tanggal,
-      });
-      const existing = absensiRes.data;
-      const existingMap = {};
-      if (Array.isArray(existing)) {
-        existing.forEach(a => {
-          existingMap[a.siswa_id] = a.status;
-        });
-      }
-
-      // Init absensi data dengan status default 'hadir' atau existing
-      const initData = {};
-      siswa.forEach(s => {
-        initData[s.id] = existingMap[s.id] || 'hadir';
-      });
-      setAbsensiData(initData);
+      await loadExistingForDate(jadwal.id, siswa, tanggal);
       setStep(2);
     } catch (e) {
-      console.error('Error:', e);
-      setErrMsg('Gagal memuat siswa');
+      setErrMsg(e.response?.data?.message || 'Gagal memuat siswa');
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleTanggalChange(newDate) {
+    setTanggal(newDate);
+    if (selectedJadwal && siswaList.length > 0 && newDate) {
+      try {
+        await loadExistingForDate(selectedJadwal.id, siswaList, newDate);
+      } catch { /* ignore */ }
     }
   }
 
@@ -151,15 +157,23 @@ export default function AbsensiInput() {
       };
 
       const res = await absensiService.bulkInput(payload);
+      const hasil = Array.isArray(res.data) ? res.data : [];
+      const gagal = hasil.filter(h => !h.berhasil);
+
+      if (gagal.length > 0) {
+        const messages = gagal.map((h, i) => {
+          const s = siswaList.find(item => item.id === h.siswa_id);
+          return `${i + 1}. ${s?.nama || `Siswa #${h.siswa_id}`}: ${h.pesan}`;
+        });
+        setErrMsg(`${res.message || ''}\n${messages.join('\n')}`);
+        if (hasil.length > gagal.length) {
+          setSuccess(res.message || 'Sebagian absensi berhasil disimpan');
+        }
+        return;
+      }
+
       setSuccess(`Absensi berhasil disimpan! ${res.message || ''}`);
 
-      // Trigger notification
-      notifyAbsensiSaved(
-        selectedJadwal.kelas?.nama || 'Kelas',
-        siswaList.length
-      );
-
-      // Reset
       setTimeout(() => {
         setStep(1);
         setSelectedJadwal(null);
@@ -169,21 +183,6 @@ export default function AbsensiInput() {
       }, 2000);
     } catch (e) {
       const data = e.response?.data;
-      
-      // Handle 207 multi-status (sebagian berhasil)
-      if (e.response?.status === 207 && data?.data) {
-        const hasil = data.data;
-        const gagal = hasil.filter(h => !h.berhasil);
-        if (gagal.length > 0) {
-          const messages = gagal.map((h, i) => `${i+1}. Siswa ID ${h.siswa_id}: ${h.pesan}`);
-          setErrMsg(`⚠️ ${gagal.length} siswa gagal:\n${messages.join('\n')}`);
-        } else {
-          setSuccess('Semua absensi berhasil disimpan!');
-        }
-        return;
-      }
-
-      // Handle error lainnya
       const msg = data?.message || e.message || 'Gagal menyimpan absensi';
       setErrMsg(String(msg));
     } finally {
@@ -332,7 +331,7 @@ export default function AbsensiInput() {
                 <input
                   type="date"
                   value={tanggal}
-                  onChange={(e) => setTanggal(e.target.value)}
+                  onChange={(e) => handleTanggalChange(e.target.value)}
                   className="input-field w-auto"
                   required
                 />

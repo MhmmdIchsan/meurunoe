@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -17,55 +18,87 @@ import (
 
 // ── Handlers ──────────────────────────────────────────────────
 
-// GetRapor godoc
-// @Summary Daftar rapor
-// @Tags Rapor
-// @Security BearerAuth
-// @Param siswa_id query int false "Filter siswa"
-// @Param semester_id query int false "Filter semester"
-// @Router /rapor [get]
 func GetRapor(c *gin.Context) {
+	siswaID, hasSiswa, ok := utils.ParseUintQuery(c, "siswa_id")
+	if !ok {
+		return
+	}
+	semID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
+	kelasID, hasKelas, ok := utils.ParseUintQuery(c, "kelas_id")
+	if !ok {
+		return
+	}
+
 	query := config.DB.Model(&models.Rapor{}).
-		Preload("Siswa.Kelas").
+		Preload("Siswa.Kelas.Jurusan").
 		Preload("Semester.TahunAjaran")
 
-	if v := c.Query("siswa_id"); v != "" {
-		query = query.Where("siswa_id = ?", v)
+	// Wali kelas hanya melihat rapor kelas bimbingannya secara default
+	claims := middlewares.GetCurrentUser(c)
+	if claims != nil && claims.Role == models.RoleWaliKelas {
+		if guru, err := getGuruByUserID(claims.UserID); err == nil {
+			query = query.Joins("JOIN siswas ON siswas.id = rapors.siswa_id AND siswas.deleted_at IS NULL").
+				Joins("JOIN kelas ON kelas.id = siswas.kelas_id").
+				Where("kelas.wali_kelas_id = ?", guru.ID)
+		}
 	}
-	if v := c.Query("semester_id"); v != "" {
-		query = query.Where("semester_id = ?", v)
+
+	if hasSiswa {
+		query = query.Where("rapors.siswa_id = ?", siswaID)
+	}
+	if hasSem {
+		query = query.Where("rapors.semester_id = ?", semID)
+	}
+	if hasKelas {
+		query = query.Where("rapors.siswa_id IN (SELECT id FROM siswas WHERE kelas_id = ? AND deleted_at IS NULL)", kelasID)
+	}
+	if status := c.Query("status"); status != "" {
+		query = query.Where("rapors.status = ?", status)
 	}
 
 	var list []models.Rapor
-	query.Order("created_at DESC").Find(&list)
+	if err := query.Order("rapors.created_at DESC").Find(&list).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengambil data rapor")
+		return
+	}
 	utils.ResponseOK(c, "Daftar rapor", list)
 }
 
-// GetRaporByID godoc
-// @Summary Detail rapor
-// @Tags Rapor
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /rapor/{id} [get]
 func GetRaporByID(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var rapor models.Rapor
 	err := config.DB.
 		Preload("Siswa.Kelas.Jurusan").
 		Preload("Semester.TahunAjaran").
-		First(&rapor, c.Param("id")).Error
+		First(&rapor, id).Error
 	if err != nil {
 		utils.ResponseNotFound(c, "Rapor tidak ditemukan")
 		return
 	}
+
+	claims := middlewares.GetCurrentUser(c)
+	if !canAccessSiswaData(claims, rapor.SiswaID) {
+		utils.ResponseForbidden(c, "Anda tidak memiliki akses ke rapor ini")
+		return
+	}
+	if claims != nil && (claims.Role == models.RoleSiswa || claims.Role == models.RoleOrangTua) && rapor.Status != "published" {
+		utils.ResponseNotFound(c, "Rapor belum dipublikasikan")
+		return
+	}
+
 	utils.ResponseOK(c, "Detail rapor", rapor)
 }
 
-// GenerateRapor godoc
-// @Summary Generate rapor PDF untuk siswa di semester tertentu
-// @Tags Rapor
-// @Security BearerAuth
-// @Router /rapor/generate [post]
 func GenerateRapor(c *gin.Context) {
+	claims := middlewares.GetCurrentUser(c)
+
 	var req struct {
 		SiswaID    uint `json:"siswa_id" binding:"required"`
 		SemesterID uint `json:"semester_id" binding:"required"`
@@ -75,19 +108,26 @@ func GenerateRapor(c *gin.Context) {
 		return
 	}
 
-	// Validasi FK
 	var siswa models.Siswa
 	if err := config.DB.Preload("Kelas.Jurusan").Preload("Kelas.WaliKelas").First(&siswa, req.SiswaID).Error; err != nil {
 		utils.ResponseBadRequest(c, "Siswa tidak ditemukan", nil)
 		return
 	}
+
+	// Wali kelas hanya boleh generate rapor untuk siswa di kelas bimbingannya
+	if claims != nil && claims.Role == models.RoleWaliKelas {
+		if !isWaliKelasOfSiswa(claims.UserID, &siswa) {
+			utils.ResponseForbidden(c, "Anda hanya dapat menggenerate rapor untuk siswa di kelas bimbingan Anda")
+			return
+		}
+	}
+
 	var semester models.Semester
 	if err := config.DB.Preload("TahunAjaran").First(&semester, req.SemesterID).Error; err != nil {
 		utils.ResponseBadRequest(c, "Semester tidak ditemukan", nil)
 		return
 	}
 
-	// Ambil semua nilai siswa di semester ini
 	var nilaiList []models.Nilai
 	config.DB.Preload("MataPelajaran").
 		Where("siswa_id = ? AND semester_id = ?", req.SiswaID, req.SemesterID).
@@ -99,65 +139,85 @@ func GenerateRapor(c *gin.Context) {
 		return
 	}
 
-	// Ambil data absensi (ringkasan)
-	// type AbsensiRekap struct {
-	// 	Hadir int64
-	// 	Izin  int64
-	// 	Sakit int64
-	// 	Alfa  int64
-	// }
 	var absensiRekap AbsensiRekap
-	config.DB.Model(&models.Absensi{}).
-		Select("SUM(CASE WHEN status='hadir' THEN 1 ELSE 0 END) as hadir, "+
-			"SUM(CASE WHEN status='izin' THEN 1 ELSE 0 END) as izin, "+
-			"SUM(CASE WHEN status='sakit' THEN 1 ELSE 0 END) as sakit, "+
-			"SUM(CASE WHEN status='alfa' THEN 1 ELSE 0 END) as alfa").
+	if err := config.DB.Model(&models.Absensi{}).
+		Select("COALESCE(SUM(CASE WHEN status='hadir' THEN 1 ELSE 0 END), 0) as hadir, "+
+			"COALESCE(SUM(CASE WHEN status='izin' THEN 1 ELSE 0 END), 0) as izin, "+
+			"COALESCE(SUM(CASE WHEN status='sakit' THEN 1 ELSE 0 END), 0) as sakit, "+
+			"COALESCE(SUM(CASE WHEN status='alfa' THEN 1 ELSE 0 END), 0) as alfa").
 		Joins("JOIN jadwals ON jadwals.id = absensis.jadwal_id").
 		Where("absensis.siswa_id = ? AND jadwals.semester_id = ?", req.SiswaID, req.SemesterID).
-		Scan(&absensiRekap)
+		Scan(&absensiRekap).Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal menghitung rekap absensi rapor")
+		return
+	}
 
-	// Generate PDF
-	filename := fmt.Sprintf("rapor_%d_sem%d_%d.pdf", req.SiswaID, req.SemesterID, time.Now().Unix())
+	filename := fmt.Sprintf("rapor_%d_sem%d_%d.pdf", req.SiswaID, req.SemesterID, time.Now().UnixMilli())
 	outputDir := "./storage/rapor"
-	os.MkdirAll(outputDir, 0755)
-	filepath := filepath.Join(outputDir, filename)
+	if err := os.MkdirAll(outputDir, 0755); err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat direktori penyimpanan rapor")
+		return
+	}
+	pdfPath := filepath.Join(outputDir, filename)
 
-	err := buatPDFRapor(filepath, siswa, semester, nilaiList, absensiRekap)
-	if err != nil {
+	if err := buatPDFRapor(pdfPath, siswa, semester, nilaiList, absensiRekap); err != nil {
 		utils.ResponseInternalError(c, "Gagal membuat PDF rapor: "+err.Error())
 		return
 	}
 
-	// Simpan record rapor ke DB
 	rapor := models.Rapor{
 		SiswaID:    req.SiswaID,
 		SemesterID: req.SemesterID,
-		FilePath:   filepath,
+		FilePath:   pdfPath,
 		Status:     "published",
 	}
-	config.DB.Create(&rapor)
-	config.DB.Preload("Siswa").Preload("Semester").First(&rapor, rapor.ID)
+	if err := config.DB.Create(&rapor).Error; err != nil {
+		_ = os.Remove(pdfPath)
+		utils.ResponseInternalError(c, "Gagal menyimpan record rapor")
+		return
+	}
 
+	middlewares.SetAuditEntityID(c, rapor.ID)
+
+	notifySiswaAndOrangTua(
+		siswa.ID,
+		models.NotifRapor,
+		"📄",
+		"Rapor Tersedia",
+		fmt.Sprintf("Rapor %s untuk %s %s telah diterbitkan dan siap diunduh.", siswa.Nama, semester.TahunAjaran.Nama, semester.Nama),
+		"/rapor",
+		"/rapor-anak",
+	)
+
+	config.DB.Preload("Siswa.Kelas.Jurusan").Preload("Semester.TahunAjaran").First(&rapor, rapor.ID)
 	utils.ResponseCreated(c, "Rapor berhasil digenerate", gin.H{
 		"rapor":    rapor,
 		"download": "/api/v1/rapor/" + strconv.Itoa(int(rapor.ID)) + "/download",
 	})
 }
 
-// DownloadRapor godoc
-// @Summary Download file PDF rapor
-// @Tags Rapor
-// @Security BearerAuth
-// @Param id path int true "Rapor ID"
-// @Router /rapor/{id}/download [get]
 func DownloadRapor(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var rapor models.Rapor
-	if err := config.DB.First(&rapor, c.Param("id")).Error; err != nil {
+	if err := config.DB.First(&rapor, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Rapor tidak ditemukan")
 		return
 	}
 
-	// Cek file ada
+	claims := middlewares.GetCurrentUser(c)
+	if !canAccessSiswaData(claims, rapor.SiswaID) {
+		utils.ResponseForbidden(c, "Anda tidak memiliki akses untuk mengunduh rapor ini")
+		return
+	}
+	if claims != nil && (claims.Role == models.RoleSiswa || claims.Role == models.RoleOrangTua) && rapor.Status != "published" {
+		utils.ResponseNotFound(c, "Rapor belum dipublikasikan")
+		return
+	}
+
 	if _, err := os.Stat(rapor.FilePath); os.IsNotExist(err) {
 		utils.ResponseNotFound(c, "File rapor tidak ditemukan di server")
 		return
@@ -166,48 +226,51 @@ func DownloadRapor(c *gin.Context) {
 	c.Header("Content-Description", "File Transfer")
 	c.Header("Content-Transfer-Encoding", "binary")
 	c.Header("Content-Disposition", "attachment; filename="+filepath.Base(rapor.FilePath))
+	c.Header("X-Content-Type-Options", "nosniff")
 	c.Header("Content-Type", "application/pdf")
 	c.File(rapor.FilePath)
 }
 
-// GetRaporSaya godoc
-// @Summary Rapor untuk siswa/orang tua yang sedang login
-// @Tags Rapor
-// @Security BearerAuth
-// @Router /rapor/saya [get]
 func GetRaporSaya(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
+	if claims == nil {
+		utils.ResponseUnauthorized(c, "Tidak terautentikasi")
+		return
+	}
+
+	semID, hasSem, ok := utils.ParseUintQuery(c, "semester_id")
+	if !ok {
+		return
+	}
 
 	switch claims.Role {
 	case models.RoleSiswa:
-		var siswa models.Siswa
-		if err := config.DB.Where("user_id = ?", claims.UserID).First(&siswa).Error; err != nil {
+		siswa, err := getSiswaByUserID(claims.UserID)
+		if err != nil {
 			utils.ResponseNotFound(c, "Data siswa tidak ditemukan")
 			return
 		}
+		q := config.DB.Preload("Semester.TahunAjaran").Preload("Siswa.Kelas.Jurusan").
+			Where("siswa_id = ? AND status = ?", siswa.ID, "published")
+		if hasSem {
+			q = q.Where("semester_id = ?", semID)
+		}
 		var raporList []models.Rapor
-		config.DB.Preload("Semester.TahunAjaran").
-			Where("siswa_id = ?", siswa.ID).
-			Order("created_at DESC").
-			Find(&raporList)
+		q.Order("created_at DESC").Find(&raporList)
 		utils.ResponseOK(c, "Daftar rapor saya", raporList)
 
 	case models.RoleOrangTua:
-		var ot models.OrangTua
-		if err := config.DB.Where("user_id = ?", claims.UserID).First(&ot).Error; err != nil {
-			utils.ResponseNotFound(c, "Data orang tua tidak ditemukan")
+		siswa, ok := resolveOrangTuaTargetSiswa(c, claims.UserID)
+		if !ok {
 			return
 		}
-		var link models.OrangTuaSiswa
-		if err := config.DB.Where("orang_tua_id = ?", ot.ID).First(&link).Error; err != nil {
-			utils.ResponseBadRequest(c, "Belum ada data anak terdaftar", nil)
-			return
+		q := config.DB.Preload("Semester.TahunAjaran").Preload("Siswa.Kelas.Jurusan").
+			Where("siswa_id = ? AND status = ?", siswa.ID, "published")
+		if hasSem {
+			q = q.Where("semester_id = ?", semID)
 		}
 		var raporList []models.Rapor
-		config.DB.Preload("Semester.TahunAjaran").Preload("Siswa").
-			Where("siswa_id = ?", link.SiswaID).
-			Order("created_at DESC").
-			Find(&raporList)
+		q.Order("created_at DESC").Find(&raporList)
 		utils.ResponseOK(c, "Daftar rapor anak", raporList)
 
 	default:
@@ -215,20 +278,32 @@ func GetRaporSaya(c *gin.Context) {
 	}
 }
 
-// DeleteRapor godoc
-// @Summary Hapus rapor (soft, ubah status jadi draft)
-// @Tags Rapor
-// @Security BearerAuth
-// @Param id path int true "ID"
-// @Router /rapor/{id} [delete]
 func DeleteRapor(c *gin.Context) {
+	id, ok := utils.ParseUintParam(c, "id")
+	if !ok {
+		return
+	}
+
 	var rapor models.Rapor
-	if err := config.DB.First(&rapor, c.Param("id")).Error; err != nil {
+	if err := config.DB.Preload("Siswa").First(&rapor, id).Error; err != nil {
 		utils.ResponseNotFound(c, "Rapor tidak ditemukan")
 		return
 	}
-	// Soft delete: ubah status jadi draft
-	config.DB.Model(&rapor).Update("status", "draft")
+
+	claims := middlewares.GetCurrentUser(c)
+	if claims != nil && claims.Role == models.RoleWaliKelas {
+		if !isWaliKelasOfSiswa(claims.UserID, &rapor.Siswa) {
+			utils.ResponseForbidden(c, "Anda hanya dapat mengarsipkan rapor siswa di kelas bimbingan Anda")
+			return
+		}
+	}
+
+	if err := config.DB.Model(&rapor).Update("status", "draft").Error; err != nil {
+		utils.ResponseInternalError(c, "Gagal mengarsipkan rapor")
+		return
+	}
+
+	middlewares.SetAuditEntityID(c, rapor.ID)
 	utils.ResponseOK(c, "Rapor berhasil diarsipkan (status: draft)", nil)
 }
 
@@ -241,6 +316,23 @@ type AbsensiRekap struct {
 	Alfa  int64
 }
 
+var bulanID = [...]string{
+	"", "Januari", "Februari", "Maret", "April", "Mei", "Juni",
+	"Juli", "Agustus", "September", "Oktober", "November", "Desember",
+}
+
+func formatTanggalID(t time.Time) string {
+	return fmt.Sprintf("%02d %s %d", t.Day(), bulanID[t.Month()], t.Year())
+}
+
+func truncateText(s string, maxLen int) string {
+	runes := []rune(s)
+	if len(runes) <= maxLen {
+		return s
+	}
+	return string(runes[:maxLen-3]) + "..."
+}
+
 func buatPDFRapor(
 	outputPath string,
 	siswa models.Siswa,
@@ -249,33 +341,34 @@ func buatPDFRapor(
 	absensi AbsensiRekap,
 ) error {
 	pdf := gofpdf.New("P", "mm", "A4", "")
+	tr := pdf.UnicodeTranslatorFromDescriptor("")
 	pdf.AddPage()
 
 	// Header
 	pdf.SetFont("Arial", "B", 16)
-	pdf.Cell(0, 10, "RAPOR SISWA")
+	pdf.Cell(0, 10, tr("RAPOR HASIL BELAJAR SISWA"))
 	pdf.Ln(6)
 	pdf.SetFont("Arial", "", 10)
-	pdf.Cell(0, 6, "Tahun Ajaran: "+semester.TahunAjaran.Nama+" - Semester "+semester.Nama)
+	pdf.Cell(0, 6, tr("Tahun Ajaran: "+semester.TahunAjaran.Nama+" - Semester "+semester.Nama))
 	pdf.Ln(10)
 
 	// Identitas Siswa
 	pdf.SetFont("Arial", "B", 11)
-	pdf.Cell(0, 6, "IDENTITAS SISWA")
+	pdf.Cell(0, 6, tr("IDENTITAS SISWA"))
 	pdf.Ln(6)
 	pdf.SetFont("Arial", "", 10)
 	pdf.Cell(40, 6, "Nama")
 	pdf.Cell(5, 6, ":")
-	pdf.Cell(0, 6, siswa.Nama)
+	pdf.Cell(0, 6, tr(siswa.Nama))
 	pdf.Ln(5)
 	pdf.Cell(40, 6, "NISN")
 	pdf.Cell(5, 6, ":")
-	pdf.Cell(0, 6, siswa.NISN)
+	pdf.Cell(0, 6, tr(siswa.NISN))
 	pdf.Ln(5)
 	if siswa.Kelas != nil {
 		pdf.Cell(40, 6, "Kelas")
 		pdf.Cell(5, 6, ":")
-		pdf.Cell(0, 6, siswa.Kelas.Nama)
+		pdf.Cell(0, 6, tr(siswa.Kelas.Nama))
 		pdf.Ln(5)
 	}
 	pdf.Ln(5)
@@ -285,7 +378,6 @@ func buatPDFRapor(
 	pdf.Cell(0, 6, "DAFTAR NILAI")
 	pdf.Ln(6)
 
-	// Header tabel
 	pdf.SetFont("Arial", "B", 9)
 	pdf.SetFillColor(220, 220, 220)
 	pdf.CellFormat(10, 7, "No", "1", 0, "C", true, 0, "")
@@ -297,12 +389,11 @@ func buatPDFRapor(
 	pdf.CellFormat(25, 7, "Predikat", "1", 0, "C", true, 0, "")
 	pdf.Ln(-1)
 
-	// Isi tabel
 	pdf.SetFont("Arial", "", 9)
 	totalNilai := 0.0
 	for i, n := range nilaiList {
 		pdf.CellFormat(10, 6, strconv.Itoa(i+1), "1", 0, "C", false, 0, "")
-		pdf.CellFormat(70, 6, n.MataPelajaran.Nama, "1", 0, "L", false, 0, "")
+		pdf.CellFormat(70, 6, tr(truncateText(n.MataPelajaran.Nama, 36)), "1", 0, "L", false, 0, "")
 		pdf.CellFormat(20, 6, fmt.Sprintf("%.1f", n.NilaiHarian), "1", 0, "C", false, 0, "")
 		pdf.CellFormat(20, 6, fmt.Sprintf("%.1f", n.NilaiUTS), "1", 0, "C", false, 0, "")
 		pdf.CellFormat(20, 6, fmt.Sprintf("%.1f", n.NilaiUAS), "1", 0, "C", false, 0, "")
@@ -312,12 +403,11 @@ func buatPDFRapor(
 		totalNilai += n.NilaiAkhir
 	}
 
-	// Rata-rata
-	rataRata := totalNilai / float64(len(nilaiList))
+	rataRata := math.Round((totalNilai/float64(len(nilaiList)))*100) / 100
 	pdf.SetFont("Arial", "B", 9)
 	pdf.CellFormat(140, 6, "RATA-RATA", "1", 0, "R", false, 0, "")
 	pdf.CellFormat(25, 6, fmt.Sprintf("%.2f", rataRata), "1", 0, "C", false, 0, "")
-	pdf.CellFormat(25, 6, tentukanPredikat(rataRata), "1", 0, "C", false, 0, "")
+	pdf.CellFormat(25, 6, TentukanPredikat(rataRata), "1", 0, "C", false, 0, "")
 	pdf.Ln(10)
 
 	// Kehadiran
@@ -345,31 +435,17 @@ func buatPDFRapor(
 	// TTD
 	pdf.SetFont("Arial", "", 9)
 	pdf.Cell(100, 6, "")
-	pdf.Cell(0, 6, "Banda Aceh, "+time.Now().Format("02 January 2006"))
+	pdf.Cell(0, 6, tr("Dicetak pada "+formatTanggalID(time.Now().In(utils.AppLocation()))))
 	pdf.Ln(5)
 	pdf.Cell(100, 6, "Orang Tua / Wali")
 	pdf.Cell(0, 6, "Wali Kelas")
 	pdf.Ln(20)
 	pdf.Cell(100, 6, "___________________")
 	if siswa.Kelas != nil && siswa.Kelas.WaliKelas != nil {
-		pdf.Cell(0, 6, siswa.Kelas.WaliKelas.Nama)
+		pdf.Cell(0, 6, tr(siswa.Kelas.WaliKelas.Nama))
 	} else {
 		pdf.Cell(0, 6, "___________________")
 	}
 
 	return pdf.OutputFileAndClose(outputPath)
 }
-
-// Helper untuk predikat (sama seperti di nilai_controller)
-// func tentukanPredikat(nilaiAkhir float64) string {
-// 	if nilaiAkhir >= 90 {
-// 		return "A"
-// 	} else if nilaiAkhir >= 80 {
-// 		return "B"
-// 	} else if nilaiAkhir >= 70 {
-// 		return "C"
-// 	} else if nilaiAkhir >= 60 {
-// 		return "D"
-// 	}
-// 	return "E"
-// }

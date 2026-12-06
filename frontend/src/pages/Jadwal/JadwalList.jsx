@@ -69,13 +69,15 @@ export default function JadwalList() {
 
   async function fetchAll() {
     setLoading(true);
+    setErrMsg('');
     try {
+      const isStaff = role !== 'siswa' && role !== 'orang_tua';
       const [semRes, semAktifRes, kelasRes, guruRes, mapelRes] = await Promise.all([
         semesterService.getAll(),
         semesterService.getAktif().catch(() => ({ data: null })),
         kelasService.getAll(),
-        guruService.getAll(),
-        mataPelajaranService.getAll(),
+        isStaff ? guruService.getAll({ page: 1, limit: 100 }).catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
+        isStaff ? mataPelajaranService.getAll().catch(() => ({ data: [] })) : Promise.resolve({ data: [] }),
       ]);
 
       const rawSem = semRes.data;
@@ -93,15 +95,13 @@ export default function JadwalList() {
       const rawMapel = mapelRes.data;
       setMapelList(Array.isArray(rawMapel) ? rawMapel : (rawMapel?.data || []));
 
-      // Fetch jadwal dengan filter default semester aktif
       if (aktif) {
         await fetchJadwal({ semester_id: aktif.id });
       } else {
         await fetchJadwal();
       }
-    } catch (e) {
-      console.error('Error:', e);
-      setErrMsg('Gagal memuat data');
+    } catch {
+      setErrMsg('Gagal memuat data jadwal');
     } finally {
       setLoading(false);
     }
@@ -326,6 +326,7 @@ export default function JadwalList() {
           jadwalPerHari={jadwalPerHari}
           filterKelas={filterKelas}
           kelasList={kelasList}
+          role={role}
         />
       )}
 
@@ -428,7 +429,7 @@ export default function JadwalList() {
       <ConfirmDialog
         isOpen={!!deleteTarget}
         title="Hapus Jadwal"
-        message={`Yakin ingin menghapus jadwal pelajaran ini?\\nJadwal yang dihapus tidak dapat dikembalikan.`}
+        message={'Yakin ingin menghapus jadwal pelajaran ini?\nJadwal yang dihapus tidak dapat dikembalikan.'}
         loading={deleting}
         onConfirm={() => handleDelete(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}
@@ -506,7 +507,8 @@ const DAY_COLORS = {
   6: { grad: 'from-slate-500 to-slate-600', text: 'text-slate-600 dark:text-slate-400' },
 };
 
-function TimetableView({ jadwalPerHari, filterKelas, kelasList }) {
+function TimetableView({ jadwalPerHari, filterKelas, kelasList, role }) {
+  const canInputAbsensi = role === 'admin' || role === 'guru' || role === 'wali_kelas';
   const selectedKelas = kelasList.find(k => k.id === Number(filterKelas));
 
   return (
@@ -534,28 +536,42 @@ function TimetableView({ jadwalPerHari, filterKelas, kelasList }) {
               <div className="p-4 space-y-3">
                 {jadwalPerHari[hariKe]?.length === 0 ? (
                   <p className="text-sm text-slate-400 dark:text-slate-500 text-center py-4">Tidak ada jadwal</p>
-                ) : jadwalPerHari[hariKe]?.map(j => (
-                  <Link
-                    key={j.id}
-                    to={`/absensi?jadwal_id=${j.id}`}
-                    className="block p-3 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-800 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 hover:-translate-y-0.5 transition-all"
-                  >
-                    <div className="flex items-start justify-between mb-2">
-                      <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
-                        {j.jam_mulai} - {j.jam_selesai}
-                      </span>
-                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold border border-indigo-100 dark:border-indigo-900/40">
-                        {j.kelas?.nama}
-                      </span>
+                ) : jadwalPerHari[hariKe]?.map(j => {
+                  const content = (
+                    <>
+                      <div className="flex items-start justify-between mb-2">
+                        <span className="font-mono text-xs text-slate-500 dark:text-slate-400">
+                          {j.jam_mulai} - {j.jam_selesai}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-lg bg-indigo-50 dark:bg-indigo-950/40 text-indigo-600 dark:text-indigo-400 text-[10px] font-bold border border-indigo-100 dark:border-indigo-900/40">
+                          {j.kelas?.nama}
+                        </span>
+                      </div>
+                      <p className="font-extrabold text-slate-900 dark:text-white text-sm mb-1">
+                        {j.mata_pelajaran?.nama}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        👨‍🏫 {j.guru?.nama}
+                      </p>
+                    </>
+                  );
+                  return canInputAbsensi ? (
+                    <Link
+                      key={j.id}
+                      to={`/absensi?jadwal_id=${j.id}`}
+                      className="block p-3 rounded-xl border border-slate-100 dark:border-slate-800 hover:border-rose-300 dark:hover:border-rose-800 hover:bg-rose-50/50 dark:hover:bg-rose-950/20 hover:-translate-y-0.5 transition-all"
+                    >
+                      {content}
+                    </Link>
+                  ) : (
+                    <div
+                      key={j.id}
+                      className="block p-3 rounded-xl border border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900"
+                    >
+                      {content}
                     </div>
-                    <p className="font-extrabold text-slate-900 dark:text-white text-sm mb-1">
-                      {j.mata_pelajaran?.nama}
-                    </p>
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
-                      👨‍🏫 {j.guru?.nama}
-                    </p>
-                  </Link>
-                ))}
+                  );
+                })}
               </div>
             </div>
           );

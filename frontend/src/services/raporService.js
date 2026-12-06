@@ -6,6 +6,11 @@ export const raporService = {
     return response.data;
   },
 
+  getSaya: async (params) => {
+    const response = await api.get('/rapor/saya', { params });
+    return response.data;
+  },
+
   getById: async (id) => {
     const response = await api.get(`/rapor/${id}`);
     return response.data;
@@ -16,8 +21,8 @@ export const raporService = {
     return response.data;
   },
 
-  getBySiswa: async (siswaId, params) => {
-    const response = await api.get(`/rapor/siswa/${siswaId}`, { params });
+  archive: async (id) => {
+    const response = await api.delete(`/rapor/${id}`);
     return response.data;
   },
 
