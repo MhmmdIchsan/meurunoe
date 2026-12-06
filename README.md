@@ -1,26 +1,28 @@
-# Meurunoe - Sistem Informasi Manajemen Sekolah (SIM Sekolah)
+# Meurunoe — Sistem Informasi Manajemen Sekolah
 
-Sistem Informasi Manajemen Sekolah — aplikasi berbasis web untuk mengelola data akademik sekolah, mulai dari siswa, guru, kelas, jadwal, absensi, penilaian, rapor, hingga **e-learning**.
+Sistem Informasi Manajemen Sekolah berbasis web untuk mengelola data akademik: siswa, guru, kelas, jadwal, absensi, penilaian, rapor, e-learning, dan monitoring orang tua.
+
+> **Untuk AI agent / kontributor baru:** baca [`AGENTS.md`](./AGENTS.md) lebih dulu. Dokumentasi lengkap ada di [`docs/`](./docs/README.md).
 
 ## Teknologi
 
-| Layer    | Teknologi                                                    |
-| -------- | ------------------------------------------------------------ |
-| Backend  | Go 1.23, Gin, GORM, PostgreSQL, JWT                          |
+| Layer | Teknologi |
+| --- | --- |
+| Backend | Go 1.23, Gin, GORM, PostgreSQL, JWT |
 | Frontend | React 18, Vite, Tailwind CSS, React Router v6, Chart.js, jsPDF, xlsx |
 
 ## Role Pengguna
 
-| Role             | Deskripsi                                                    |
-| ---------------- | ------------------------------------------------------------ |
-| Admin            | Akses penuh — manajemen user, master data, jadwal, laporan   |
-| Kepala Sekolah   | Read-only — monitoring dashboard, laporan, analitik          |
-| Guru             | Input absensi & nilai, kelola e-learning; bisa ditugaskan sebagai wali kelas |
-| Wali Kelas       | Sama dengan guru + monitoring kelas bimbingan + generate rapor |
-| Siswa            | Lihat jadwal, nilai, rapor; akses e-learning (materi, quiz, tugas) |
-| Orang Tua        | Monitoring nilai, jadwal, absensi, dan rapor anak            |
+| Role | Deskripsi |
+| --- | --- |
+| Admin | Akses penuh — user, master data, jadwal, laporan |
+| Kepala Sekolah | Monitoring & laporan (read-only) |
+| Guru | Input absensi & nilai, kelola e-learning |
+| Wali Kelas | Seperti guru + monitoring kelas bimbingan + generate rapor |
+| Siswa | Lihat jadwal, nilai, rapor, e-learning (data sendiri) |
+| Orang Tua | Monitoring nilai, jadwal, absensi, rapor anak |
 
-> **Catatan:** Guru dan Wali Kelas sekarang disatukan. Guru yang ditugaskan sebagai wali kelas otomatis mendapat akses monitoring & generate rapor — tidak perlu ganti role.
+> **Catatan:** `guru` dan `wali_kelas` adalah dua role berbeda di database. Guru yang di-assign sebagai wali kelas otomatis berubah role menjadi `wali_kelas`; saat dilepas, kembali menjadi `guru`. Lihat [`docs/BUSINESS-RULES.md`](./docs/BUSINESS-RULES.md).
 
 ## Menjalankan Aplikasi
 
@@ -28,100 +30,114 @@ Sistem Informasi Manajemen Sekolah — aplikasi berbasis web untuk mengelola dat
 
 - Go 1.23+
 - Node.js 18+
-- PostgreSQL
+- PostgreSQL 13+
 
 ### Backend
 
 ```bash
 cd backend
+cp .env.example .env     # sesuaikan kredensial DB & JWT_SECRET
+make run                 # http://localhost:8080
 
-# Salin dan sesuaikan environment variable
-cp .env.example .env
-
-# Jalankan server development
-make run
-
-# Hot reload (butuh air)
-make dev
-
-# Seed data — urutkan:
-make seed           # Role + admin (admin@simsekolah.sch.id / Admin@12345)
-make seed-akademik  # Mapel + guru + kelas
-make seed-siswa     # 12 siswa dummy
+# Seed data (urut):
+make seed                # role + admin
+make seed-akademik       # mapel + guru + kelas (butuh tahun ajaran & jurusan)
+make seed-siswa          # 12 siswa dummy
 ```
-
-Server berjalan di `http://localhost:8080`.
 
 ### Frontend
 
 ```bash
 cd frontend
-cp .env.example .env
 npm install
-npm run dev
+npm run dev              # http://localhost:3000, proxy /api/v1 → :8080
 ```
-
-Frontend berjalan di `http://localhost:3000` dan mem-proxy request API ke backend.
 
 ### Login Default
 
-| Role        | Email                          | Password     |
-| ----------- | ------------------------------ | ------------ |
-| Admin       | admin@simsekolah.sch.id        | Admin@12345  |
-| Wali Kelas  | mhmmd.ichsan321@gmail.com      | Ichsan@123   |
-| Guru        | budi.santoso@sekolah.sch.id    | Guru@123     |
-| Guru        | siti.nuraini@sekolah.sch.id    | Guru@123     |
-| Siswa       | andi@siswa.sch.id              | Siswa@123    |
+Hanya admin yang dibuat otomatis oleh `make seed`:
 
-## Fitur
+| Role | Email | Password |
+| --- | --- | --- |
+| Admin | `admin@simsekolah.sch.id` | `Admin@12345` |
 
-### Data Master (Admin)
-- Tahun Ajaran, Semester, Jurusan, Mata Pelajaran
-- Manajemen User (dengan pagination)
-- Manajemen Guru, Siswa, Orang Tua (bisa buat akun baru atau tautkan ke user yang sudah ada)
-- Manajemen Kelas (assign wali kelas → role otomatis berubah)
-- Jadwal Pelajaran
+Seeder akademik membuat guru dengan password `Guru@123`, seeder siswa memakai `Siswa@123`. Akun role lain dibuat manual lewat panel admin. Detail: [`AKUN.md`](./AKUN.md).
 
-### Akademik (Guru / Wali Kelas)
-- **Absensi** — input per jadwal, bulk input per kelas
-- **Nilai** — input nilai harian, UTS, UAS → nilai akhir + predikat otomatis
-- **Rapor** — generate rapor per siswa + download PDF
-- **Monitoring Kelas** — rekap absensi dengan persentase kehadiran, export PDF
+## Fitur Utama
 
-### E-Learning (Guru + Siswa)
-- **Guru** membuat pertemuan per mata pelajaran (1–18 per semester)
-- **Kehadiran** — catat status hadir/izin/sakit/alfa per pertemuan
-- **Materi** — upload video, dokumen, atau link pembelajaran
-- **Quiz** — buat soal pilihan ganda, koreksi otomatis, lihat rekap nilai
-- **Tugas** — buat tugas pengumpulan, siswa upload file, guru beri nilai
-- **Siswa** — lihat materi, kerjakan quiz, upload tugas
+- **Data master** — tahun ajaran, semester, jurusan, mata pelajaran, user, guru, siswa, orang tua, kelas.
+- **Jadwal** — CRUD + validasi bentrok guru & kelas + tampilan mingguan.
+- **Absensi** — input per jadwal, bulk per kelas, rekap per siswa/kelas.
+- **Nilai** — harian/UTS/UAS dengan nilai akhir (40/30/30) dan predikat otomatis.
+- **Rapor** — generate PDF, download, arsip.
+- **E-Learning** — pertemuan, kehadiran, materi, quiz (koreksi otomatis), tugas (upload & penilaian).
+- **Monitoring** — siswa dan orang tua melihat data akademik.
+- **Analytics & laporan** — statistik dan export PDF/Excel.
+- **Notifikasi** — daftar, tandai dibaca, hapus (belum ada trigger otomatis).
 
-### Monitoring (Siswa / Orang Tua)
-- Siswa: lihat jadwal, nilai sendiri, rapor, e-learning
-- Orang Tua: dashboard anak, nilai anak, jadwal anak, rapor anak
+Batasan yang diketahui ada di [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ## Struktur Proyek
 
-```
+```text
 meurunoe/
+├── AGENTS.md                 # aturan AI agent (kanonik)
+├── CLAUDE.md                 # pointer ke AGENTS.md
+├── AKUN.md                   # quick reference akun & flow
+├── README.md
+├── docs/                     # PRD, arsitektur, RBAC, data model, dll.
 ├── backend/
-│   ├── server/main.go              # Entry point
-│   ├── config/                     # Database, environment, AutoMigrate
+│   ├── server/main.go        # entry point
+│   ├── config/               # env, DB, AutoMigrate
 │   ├── app/
-│   │   ├── controllers/            # HTTP handlers (auth, guru, siswa, kelas, elearning, dll.)
-│   │   ├── middlewares/            # Auth (JWT), RBAC (Role), ActivityLogger
-│   │   ├── models/                 # GORM models (user, akademik, elearning, notifications)
-│   │   ├── routes/                 # Definisi route API
-│   │   └── services/               # Business logic (jadwal)
-│   ├── migrations/seeder/          # Seeder: main (role+admin), siswa, akademik
-│   └── utils/                      # JWT, response helpers
+│   │   ├── controllers/      # handler per domain
+│   │   ├── middlewares/      # auth, RBAC, activity log
+│   │   ├── models/           # model GORM
+│   │   ├── routes/           # definisi route
+│   │   └── services/         # logika non-HTTP (jadwal)
+│   ├── migrations/seeder/    # seeder
+│   ├── cmd/docgen/           # generator RBAC/API/DATA-MODEL
+│   ├── utils/                # JWT, response
+│   └── Makefile
 └── frontend/
     └── src/
-        ├── components/             # Layout (Sidebar, Header), Common (Modal, Alert, StatCard, dll.)
-        ├── context/                # AuthContext (login, logout, updateUser), ThemeContext
-        ├── pages/                  # Halaman: Users, Siswa, Guru, Kelas, Jadwal, Absensi,
-        │                           #   Nilai, Rapor, Elearning, OrangTua, Profile, dll.
-        ├── routes/                 # PrivateRoute wrapper
-        ├── services/               # API service modules (per domain)
-        └── utils/                  # Axios instance, PDF/Excel export
+        ├── components/       # Layout, Common, Notifications
+        ├── context/          # Auth, Theme
+        ├── pages/            # halaman per domain
+        ├── routes/           # PrivateRoute
+        ├── services/         # modul API per domain
+        └── utils/            # api, pdf, excel
 ```
+
+## Dokumentasi
+
+| Dokumen | Isi |
+| --- | --- |
+| [`AGENTS.md`](./AGENTS.md) | Aturan wajib AI agent, invariant, checklist |
+| [`docs/PRD.md`](./docs/PRD.md) | Visi, persona, scope, user flow, acceptance criteria |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Arsitektur, layer, request lifecycle |
+| [`docs/BUSINESS-RULES.md`](./docs/BUSINESS-RULES.md) | Aturan bisnis aktual |
+| [`docs/RBAC.md`](./docs/RBAC.md) | Role per endpoint *(generated)* |
+| [`docs/DATA-MODEL.md`](./docs/DATA-MODEL.md) | Model & relasi *(generated)* |
+| [`docs/API.md`](./docs/API.md) | Panduan umum API & contoh |
+| [`docs/API-REFERENCE.md`](./docs/API-REFERENCE.md) | Daftar endpoint *(generated)* |
+| [`docs/CONVENTIONS.md`](./docs/CONVENTIONS.md) | Gaya & pola kode |
+| [`docs/ROADMAP.md`](./docs/ROADMAP.md) | Status, tech debt, rencana |
+| [`docs/adr/`](./docs/adr/) | Keputusan arsitektur |
+
+Regenerate dokumen generated:
+
+```bash
+cd backend
+make docs
+```
+
+## Kontribusi
+
+1. Ikuti [`docs/CONVENTIONS.md`](./docs/CONVENTIONS.md).
+2. Verifikasi backend: `go build ./... && go vet ./...`.
+3. Verifikasi frontend: `npm run build`.
+4. Jika route/model berubah, jalankan `make docs`.
+5. Perbarui dokumen terkait dan [`docs/ROADMAP.md`](./docs/ROADMAP.md) bila perlu.
+
+> Saat ini belum ada automated test. Jangan mengklaim `go test`/`npm test` berhasil.

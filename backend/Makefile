@@ -1,4 +1,4 @@
-.PHONY: run build seed tidy deps start dev
+.PHONY: run build seed tidy deps start dev docs seed-siswa seed-akademik
 
 APP_NAME=sim-sekolah
 
@@ -37,3 +37,7 @@ start: build
 # Jalankan seeder akademik (kelas, guru, mapel)
 seed-akademik:
 	go run ./migrations/seeder/akademik/main.go
+
+# Regenerate dokumen teknis (RBAC, API-REFERENCE, DATA-MODEL)
+docs:
+	go run ./cmd/docgen
