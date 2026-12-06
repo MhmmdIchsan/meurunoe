@@ -11,6 +11,7 @@ func MigrateDB() {
 		&models.Role{},
 		&models.User{},
 		&models.ActivityLog{},
+		&models.Notification{},
 
 		// Akademik
 		&models.Guru{},

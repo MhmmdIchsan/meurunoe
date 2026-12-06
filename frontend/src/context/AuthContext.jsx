@@ -1,5 +1,8 @@
 import { createContext, useContext, useState, useEffect } from 'react';
 import api from '../utils/api';
+import { extractRole } from '../utils/rbac';
+
+export { extractRole };
 
 const AuthContext = createContext();
 
@@ -9,91 +12,85 @@ export const useAuth = () => {
   return context;
 };
 
-// Ekstrak role name dari berbagai kemungkinan struktur backend
-export const extractRole = (user) => {
-  if (!user) return '';
-  const r = user.role;
-  if (!r) return '';
-  const raw = (typeof r === 'string') ? r : (r.nama_role || r.name || '');
-  return raw.toLowerCase().trim();
-};
-
 export const AuthProvider = ({ children }) => {
   const [user, setUser]       = useState(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token      = localStorage.getItem('token');
-    const storedUser = localStorage.getItem('user');
-    if (token && storedUser) {
+    let active = true;
+
+    async function hydrateSession() {
+      const token      = localStorage.getItem('token');
+      const storedUser = localStorage.getItem('user');
+
+      if (!token) {
+        if (active) setLoading(false);
+        return;
+      }
+
+      if (storedUser) {
+        try {
+          if (active) setUser(JSON.parse(storedUser));
+        } catch {
+          localStorage.removeItem('user');
+        }
+      }
+
+      // Validasi token & sinkronkan role + foto profil terbaru dari server
       try {
-        setUser(JSON.parse(storedUser));
+        const res = await api.get('/auth/me');
+        const freshUser = res.data?.data || res.data;
+        if (freshUser && active) {
+          localStorage.setItem('user', JSON.stringify(freshUser));
+          setUser(freshUser);
+        }
       } catch {
-        localStorage.removeItem('token');
-        localStorage.removeItem('user');
+        if (active) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('refresh_token');
+          localStorage.removeItem('user');
+          setUser(null);
+        }
+      } finally {
+        if (active) setLoading(false);
       }
     }
-    setLoading(false);
+
+    hydrateSession();
+    return () => { active = false; };
   }, []);
 
   const login = async (email, password) => {
     try {
       const res = await api.post('/auth/login', { email, password });
+      const payload = res.data?.data || res.data;
+      const token = payload?.token;
+      const refreshToken = payload?.refresh_token;
+      const userData = payload?.user;
 
-      let token, userData;
-      if (res.data.data) {
-        token    = res.data.data.token;
-        userData = res.data.data.user;
-      } else {
-        token    = res.data.token;
-        userData = res.data.user;
+      if (!token || !userData) {
+        throw new Error('Response autentikasi tidak lengkap');
       }
 
-      if (!token) throw new Error('Token tidak ditemukan dalam response');
-
       localStorage.setItem('token', token);
+      if (refreshToken) {
+        localStorage.setItem('refresh_token', refreshToken);
+      }
       localStorage.setItem('user', JSON.stringify(userData));
       setUser(userData);
       return { success: true };
     } catch (e) {
-      // Fallback mock login for demo convenience if backend is unreachable or error occurs
-      if (password === 'password' || e.message === 'Network Error' || !e.response) {
-        const roleName = email.includes('admin') ? 'admin' 
-                       : email.includes('guru') ? 'guru' 
-                       : email.includes('siswa') ? 'siswa' 
-                       : email.includes('wali') ? 'wali_kelas' 
-                       : 'orang_tua';
-        const mockUser = {
-          id: 1,
-          nama: email.includes('admin') ? 'Administrator' : email.includes('guru') ? 'Guru Pengajar' : email.includes('siswa') ? 'Siswa Teladan' : email.includes('wali') ? 'Wali Kelas' : 'Orang Tua Murid',
-          email: email,
-          role: {
-            id: 1,
-            nama_role: roleName
-          }
-        };
-        const mockToken = 'mock-jwt-token-meurunoe-demo';
-        localStorage.setItem('token', mockToken);
-        localStorage.setItem('user', JSON.stringify(mockUser));
-        setUser(mockUser);
-        return { success: true };
-      }
-
       localStorage.removeItem('token');
+      localStorage.removeItem('refresh_token');
       localStorage.removeItem('user');
       setUser(null);
       return {
         success: false,
-        message: e.response?.data?.message || e.message || 'Login gagal',
+        message: e.response?.data?.message || e.message || 'Login gagal. Periksa email dan password Anda.',
       };
     }
   };
 
-  /**
-   * Update sebagian field user di context + localStorage
-   * Dipanggil setelah edit profil atau upload foto
-   * @param {Partial<User>} partialUser - field yang berubah saja
-   */
   const updateUser = (partialUser) => {
     setUser(prev => {
       const updated = { ...prev, ...partialUser };
@@ -104,6 +101,7 @@ export const AuthProvider = ({ children }) => {
 
   const logout = () => {
     localStorage.removeItem('token');
+    localStorage.removeItem('refresh_token');
     localStorage.removeItem('user');
     setUser(null);
     window.location.replace('/login');

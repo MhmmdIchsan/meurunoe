@@ -2,7 +2,7 @@ package controllers
 
 import (
 	"fmt"
-	//"net/http"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,8 +16,9 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+const maxFotoProfilSize int64 = 2 * 1024 * 1024 // 2 MB
+
 // ── GET /profile ───────────────────────────────────────────────────────────
-// Ambil profil user yang sedang login (lebih lengkap dari /auth/me)
 func GetProfile(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
 	if claims == nil {
@@ -48,7 +49,6 @@ func GetProfile(c *gin.Context) {
 }
 
 // ── PUT /profile ───────────────────────────────────────────────────────────
-// Update nama & telepon user yang sedang login
 func UpdateProfile(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
 	if claims == nil {
@@ -58,7 +58,7 @@ func UpdateProfile(c *gin.Context) {
 
 	var req struct {
 		Nama    string `json:"nama" binding:"required,min=2,max=100"`
-		Telepon string `json:"telepon"`
+		Telepon string `json:"telepon" binding:"max=20"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		utils.ResponseBadRequest(c, "Validasi gagal", err.Error())
@@ -71,15 +71,21 @@ func UpdateProfile(c *gin.Context) {
 		return
 	}
 
-	// Update hanya field yang diizinkan
+	nama := strings.TrimSpace(req.Nama)
+	telepon := strings.TrimSpace(req.Telepon)
+
 	updates := map[string]interface{}{
-		"nama":    strings.TrimSpace(req.Nama),
-		"telepon": strings.TrimSpace(req.Telepon),
+		"nama":    nama,
+		"telepon": telepon,
 	}
 	if err := config.DB.Model(&user).Updates(updates).Error; err != nil {
 		utils.ResponseInternalError(c, "Gagal memperbarui profil")
 		return
 	}
+
+	// Sinkronkan struct di memori agar response mengembalikan data terbaru
+	user.Nama = nama
+	user.Telepon = telepon
 
 	utils.ResponseOK(c, "Profil berhasil diperbarui", gin.H{
 		"id":          user.ID,
@@ -95,7 +101,6 @@ func UpdateProfile(c *gin.Context) {
 }
 
 // ── POST /profile/foto ─────────────────────────────────────────────────────
-// Upload foto profil — simpan ke disk, update path di DB
 func UploadFotoProfil(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
 	if claims == nil {
@@ -103,61 +108,53 @@ func UploadFotoProfil(c *gin.Context) {
 		return
 	}
 
-	// Ambil file dari form-data field "foto"
+	// Batasi body request sebelum multipart diproses di memori
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxFotoProfilSize+512*1024)
+
 	file, header, err := c.Request.FormFile("foto")
 	if err != nil {
-		utils.ResponseBadRequest(c, "File tidak ditemukan", err.Error())
+		utils.ResponseBadRequest(c, "File tidak ditemukan atau melebihi batas ukuran (maks 2 MB)", err.Error())
 		return
 	}
 	defer file.Close()
 
-	// Validasi tipe file
-	ext := strings.ToLower(filepath.Ext(header.Filename))
-	allowedExt := map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".webp": true}
-	if !allowedExt[ext] {
-		utils.ResponseBadRequest(c, "Format file tidak didukung. Gunakan JPG, PNG, atau WebP", nil)
+	ext, err := utils.ValidateUploadFile(header, utils.AllowedImageExts, maxFotoProfilSize)
+	if err != nil {
+		utils.ResponseBadRequest(c, err.Error(), nil)
 		return
 	}
 
-	// Validasi ukuran file (maks 2MB)
-	if header.Size > 2*1024*1024 {
-		utils.ResponseBadRequest(c, "Ukuran file maksimal 2MB", nil)
-		return
-	}
-
-	// Buat direktori uploads/foto-profil jika belum ada
 	uploadDir := "uploads/foto-profil"
 	if err := os.MkdirAll(uploadDir, 0755); err != nil {
 		utils.ResponseInternalError(c, "Gagal membuat direktori upload")
 		return
 	}
 
-	// Hapus foto lama jika ada
 	var user models.User
 	if err := config.DB.First(&user, claims.UserID).Error; err != nil {
 		utils.ResponseNotFound(c, "User tidak ditemukan")
 		return
 	}
-	if user.FotoProfil != "" {
-		oldPath := strings.TrimPrefix(user.FotoProfil, "/")
-		os.Remove(oldPath) // ignore error jika file sudah tidak ada
-	}
+	oldFotoPath := user.FotoProfil
 
-	// Generate nama file unik: foto_{userID}_{timestamp}{ext}
+	// Simpan file baru terlebih dahulu sebelum menghapus foto lama
 	fileName := fmt.Sprintf("foto_%d_%d%s", claims.UserID, time.Now().UnixMilli(), ext)
 	filePath := filepath.Join(uploadDir, fileName)
 
-	// Simpan file ke disk
 	if err := c.SaveUploadedFile(header, filePath); err != nil {
 		utils.ResponseInternalError(c, "Gagal menyimpan file")
 		return
 	}
 
-	// Simpan path relatif ke DB (misal: uploads/foto-profil/foto_1_xxx.jpg)
 	if err := config.DB.Model(&user).Update("foto_profil", filePath).Error; err != nil {
-		os.Remove(filePath) // rollback: hapus file yang baru diupload
+		_ = os.Remove(filePath)
 		utils.ResponseInternalError(c, "Gagal menyimpan path foto")
 		return
+	}
+
+	// Hapus foto lama setelah DB berhasil diperbarui
+	if oldFotoPath != "" && oldFotoPath != filePath {
+		_ = os.Remove(strings.TrimPrefix(oldFotoPath, "/"))
 	}
 
 	utils.ResponseOK(c, "Foto profil berhasil diperbarui", gin.H{
@@ -166,7 +163,6 @@ func UploadFotoProfil(c *gin.Context) {
 }
 
 // ── DELETE /profile/foto ───────────────────────────────────────────────────
-// Hapus foto profil
 func DeleteFotoProfil(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
 	if claims == nil {
@@ -185,33 +181,31 @@ func DeleteFotoProfil(c *gin.Context) {
 		return
 	}
 
-	// Hapus file dari disk
 	oldPath := strings.TrimPrefix(user.FotoProfil, "/")
-	os.Remove(oldPath)
-
-	// Kosongkan di DB
 	if err := config.DB.Model(&user).Update("foto_profil", "").Error; err != nil {
 		utils.ResponseInternalError(c, "Gagal menghapus foto profil")
 		return
 	}
+	_ = os.Remove(oldPath)
 
 	utils.ResponseOK(c, "Foto profil dihapus", nil)
 }
 
 // ── Helper ─────────────────────────────────────────────────────────────────
-// buildFotoURL mengubah path lokal menjadi URL lengkap
 func buildFotoURL(c *gin.Context, path string) string {
 	if path == "" {
 		return ""
 	}
-	// Jika sudah berupa URL penuh, kembalikan apa adanya
-	if strings.HasPrefix(path, "http") {
+	if strings.HasPrefix(path, "http://") || strings.HasPrefix(path, "https://") {
 		return path
 	}
+	cleanPath := strings.TrimPrefix(filepath.ToSlash(path), "/")
+	if c == nil || c.Request == nil {
+		return "/" + cleanPath
+	}
 	scheme := "http"
-	if c.Request.TLS != nil {
+	if c.Request.TLS != nil || strings.EqualFold(c.GetHeader("X-Forwarded-Proto"), "https") {
 		scheme = "https"
 	}
-	// Kembalikan: http://host/uploads/foto-profil/xxx.jpg
-	return fmt.Sprintf("%s://%s/%s", scheme, c.Request.Host, path)
+	return fmt.Sprintf("%s://%s/%s", scheme, c.Request.Host, cleanPath)
 }

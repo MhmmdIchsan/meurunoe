@@ -70,6 +70,14 @@ func ResponseNotFound(c *gin.Context, message string) {
 	})
 }
 
+func ResponseConflict(c *gin.Context, message string, errors interface{}) {
+	c.JSON(409, APIResponse{
+		Success: false,
+		Message: message,
+		Errors:  errors,
+	})
+}
+
 func ResponseInternalError(c *gin.Context, message string) {
 	c.JSON(500, APIResponse{
 		Success: false,
@@ -77,7 +85,20 @@ func ResponseInternalError(c *gin.Context, message string) {
 	})
 }
 
+func ResponseServiceUnavailable(c *gin.Context, message string) {
+	c.JSON(503, APIResponse{
+		Success: false,
+		Message: message,
+	})
+}
+
 func ResponsePaginated(c *gin.Context, message string, data interface{}, page, limit int, total int64) {
+	if limit <= 0 {
+		limit = 10
+	}
+	if page < 1 {
+		page = 1
+	}
 	totalPages := int(total) / limit
 	if int(total)%limit != 0 {
 		totalPages++

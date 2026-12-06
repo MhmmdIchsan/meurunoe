@@ -1,61 +1,15 @@
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth, extractRole } from '../../context/AuthContext';
+import { ALL_MENU, filterMenuByRole } from '../../utils/rbac';
 
-const ALL_MENU = [
-  { title: 'Dashboard',      path: '/dashboard',    icon: '📊',
-    roles: ['admin','kepala_sekolah','guru','wali_kelas','siswa','orang_tua'] },
-  { title: 'E-Learning',    path: '/elearning',   icon: '📚',
-    roles: ['admin','guru','wali_kelas','siswa'] },
-  { title: 'Manajemen User', path: '/users',         icon: '👥',  roles: ['admin'] },
-  
-  // Guru & Wali Kelas — akan tampil sesuai data (kosong jika belum ditugaskan)
-  { title: 'Monitoring Kelas', path: '/wali-kelas/monitoring', icon: '📋',
-    roles: ['guru','wali_kelas'] },
-  
-  { title: 'Data Siswa',     path: '/siswa',         icon: '🎓',
-    roles: ['admin','kepala_sekolah','guru','wali_kelas'] },
-  { title: 'Data Guru',      path: '/guru',          icon: '👨‍🏫',
-    roles: ['admin','kepala_sekolah'] },
-  { title: 'Data Orang Tua', path: '/orang-tua-list', icon: '👨‍👩‍👧',
-    roles: ['admin'] },
-  { title: 'Data Kelas',     path: '/kelas',         icon: '🏫',
-    roles: ['admin','kepala_sekolah','guru','wali_kelas'] },
-  { title: 'Jurusan',       path: '/jurusan',      icon: '🏛️',  roles: ['admin'] },
-  { title: 'Mata Pelajaran', path: '/mapel',         icon: '📚',  roles: ['admin'] },
-  { title: 'Tahun Ajaran',   path: '/tahun-ajaran',  icon: '🗓️',  roles: ['admin'] },
-  { title: 'Jadwal Pelajaran', path: '/jadwal',      icon: '📅',
-roles: ['admin','kepala_sekolah','guru','wali_kelas','siswa'] },
-  { title: 'Absensi',        path: '/absensi',       icon: '✅',
-    roles: ['admin','guru','wali_kelas'] },
-  { title: 'Penilaian',      path: '/nilai',         icon: '📝',
-    roles: ['admin','guru','wali_kelas'] },
-  { title: 'Nilai Anak',     path: '/nilai-anak',    icon: '📊',
-    roles: ['orang_tua'] },
-  { title: 'Jadwal Anak',    path: '/jadwal-anak',   icon: '📅',
-    roles: ['orang_tua'] },
-  { title: 'Rapor',          path: '/rapor',         icon: '📄',
-roles: ['admin','kepala_sekolah','guru','wali_kelas'] },
-  { title: 'Rapor Anak',     path: '/rapor-anak',    icon: '📋',
-    roles: ['orang_tua'] },
-  { title: 'Laporan',        path: '/laporan',       icon: '📈',
-    roles: ['admin','kepala_sekolah'] },
-];
+export { ALL_MENU, filterMenuByRole };
 
 export default function Sidebar() {
   const location = useLocation();
   const { user } = useAuth();
   const role = extractRole(user);
 
-  const menu = ALL_MENU.filter(item =>
-    item.roles.some(r => role === r || role.includes(r) || r.includes(role))
-  );
-
-  const adjustedMenu = menu.map(item => {
-    if (item.path === '/nilai' && (role === 'siswa' || role === 'orang_tua')) {
-      return { ...item, path: '/nilai-saya', title: 'Nilai Saya' };
-    }
-    return item;
-  });
+  const menu = filterMenuByRole(role);
 
   const isActive = (path) =>
     location.pathname === path || location.pathname.startsWith(path + '/');
@@ -63,7 +17,8 @@ export default function Sidebar() {
   const roleLabel = (() => {
     const r = user?.role;
     if (!r) return '-';
-    return (typeof r === 'string') ? r : (r.nama_role || r.nama || r.name || '-');
+    const raw = (typeof r === 'string') ? r : (r.nama_role || r.nama || r.name || '-');
+    return raw.replace(/_/g, ' ');
   })();
 
   const nama = user?.nama || user?.email || '-';
@@ -120,7 +75,7 @@ export default function Sidebar() {
           Menu Navigasi
         </p>
         <ul className="space-y-1.5">
-          {adjustedMenu.map(item => {
+          {menu.map(item => {
             const active = isActive(item.path);
             return (
               <li key={item.path}>

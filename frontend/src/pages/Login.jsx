@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -7,9 +7,9 @@ import LoadingSpinner from '../components/Common/LoadingSpinner';
 
 const Login = () => {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, isAuthenticated } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  
+
   const [formData, setFormData] = useState({
     email: '',
     password: ''
@@ -17,15 +17,17 @@ const Login = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
+  useEffect(() => {
+    if (isAuthenticated) {
+      navigate('/dashboard', { replace: true });
+    }
+  }, [isAuthenticated, navigate]);
+
   const handleChange = (e) => {
     setFormData({
       ...formData,
       [e.target.name]: e.target.value
     });
-  };
-
-  const fillDemo = (email, password) => {
-    setFormData({ email, password });
   };
 
   const handleSubmit = async (e) => {
@@ -36,13 +38,12 @@ const Login = () => {
     try {
       const result = await login(formData.email, formData.password);
       if (result.success) {
-        navigate('/dashboard');
+        navigate('/dashboard', { replace: true });
       } else {
         setError(result.message);
       }
-    } catch (err) {
-      console.error('Login exception:', err);
-      setError('Terjadi kesalahan. Silakan coba lagi.');
+    } catch {
+      setError('Terjadi kesalahan. Pastikan server backend aktif dan coba lagi.');
     } finally {
       setLoading(false);
     }
@@ -56,6 +57,7 @@ const Login = () => {
       {/* Theme Toggle & Home Buttons */}
       <div className="absolute top-6 right-6 z-20 flex items-center gap-3">
         <button
+          type="button"
           onClick={toggleTheme}
           className="w-11 h-11 rounded-2xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-yellow-400 border border-slate-200 dark:border-slate-800 flex items-center justify-center transition-all shadow-lg backdrop-blur-md"
           title="Toggle Theme"
@@ -66,6 +68,7 @@ const Login = () => {
 
       <div className="absolute top-6 left-6 z-20">
         <button
+          type="button"
           onClick={() => navigate('/')}
           className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-800 font-bold text-sm transition-all shadow-lg backdrop-blur-md"
         >
@@ -100,7 +103,8 @@ const Login = () => {
                 value={formData.email}
                 onChange={handleChange}
                 className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all text-sm font-medium"
-                placeholder="admin@simsekolah.sch.id"
+                placeholder="nama@sekolah.sch.id"
+                autoComplete="email"
                 required
                 disabled={loading}
               />
@@ -116,7 +120,8 @@ const Login = () => {
                 value={formData.password}
                 onChange={handleChange}
                 className="w-full px-4 py-3 rounded-xl bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-white border border-slate-200 dark:border-slate-800 placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent transition-all text-sm font-medium"
-                placeholder="password"
+                placeholder="••••••••"
+                autoComplete="current-password"
                 required
                 disabled={loading}
               />
@@ -131,45 +136,9 @@ const Login = () => {
             </button>
           </form>
 
-          {/* Quick Demo Credentials Helper */}
-          <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800">
-            <p className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-3 text-center">
-              Pintasan Akun Demo (Bypass password cukup isi <code className="text-indigo-600 dark:text-indigo-400 font-bold">password</code>):
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => fillDemo('admin@simsekolah.sch.id', 'password')}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>⚙️</span> Admin
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('guru@sekolah.com', 'password')}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>👨‍🏫</span> Guru
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('siswa@sekolah.com', 'password')}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>🎓</span> Siswa
-              </button>
-              <button
-                type="button"
-                onClick={() => fillDemo('ortu@sekolah.com', 'password')}
-                className="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800/80 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 border border-slate-200 dark:border-slate-700/60 text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all flex items-center justify-center gap-1.5"
-              >
-                <span>👨‍👩‍👧</span> Orang Tua
-              </button>
-            </div>
-          </div>
-
-          <div className="mt-6 text-center text-xs text-slate-500">
-            <p>&copy; {new Date().getFullYear()} Meurunoe SIM Sekolah. All rights reserved.</p>
+          <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-800 text-center text-xs text-slate-500 dark:text-slate-400">
+            <p>Belum memiliki akun atau lupa password? Hubungi Administrator Sekolah.</p>
+            <p className="mt-2">&copy; {new Date().getFullYear()} Meurunoe SIM Sekolah. All rights reserved.</p>
           </div>
         </div>
       </div>

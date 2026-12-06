@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"strings"
 	"time"
 
 	"sim-sekolah/app/middlewares"
@@ -11,38 +12,36 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// ── Request / Response DTOs ────────────────────────────────────
+// ── Request DTOs ───────────────────────────────────────────────
 
 type LoginRequest struct {
 	Email    string `json:"email" binding:"required,email"`
 	Password string `json:"password" binding:"required,min=6"`
 }
 
-type LoginResponse struct {
-	AccessToken string    `json:"access_token"`
-	TokenType   string    `json:"token_type"`
-	ExpiresAt   time.Time `json:"expires_at"`
-	User        UserInfo  `json:"user"`
+func formatAuthUser(c *gin.Context, user models.User) gin.H {
+	return gin.H{
+		"id":          user.ID,
+		"nama":        user.Nama,
+		"email":       user.Email,
+		"telepon":     user.Telepon,
+		"foto_profil": buildFotoURL(c, user.FotoProfil),
+		"is_active":   user.IsActive,
+		"last_login":  user.LastLogin,
+		"role": gin.H{
+			"id":        user.Role.ID,
+			"nama_role": user.Role.Nama,
+		},
+	}
 }
 
-type UserInfo struct {
-	ID    uint   `json:"id"`
-	Nama  string `json:"nama"`
-	Email string `json:"email"`
-	Role  string `json:"role"`
-}
-
-// ── Handler ────────────────────────────────────────────────────
+// ── Handlers ───────────────────────────────────────────────────
 
 // Login godoc
 // @Summary Login pengguna
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Param body body LoginRequest true "Kredensial login"
-// @Success 200 {object} utils.APIResponse{data=LoginResponse}
-// @Failure 400 {object} utils.APIResponse
-// @Failure 401 {object} utils.APIResponse
 // @Router /auth/login [post]
 func Login(c *gin.Context) {
 	var req LoginRequest
@@ -51,53 +50,91 @@ func Login(c *gin.Context) {
 		return
 	}
 
-	// Cari user berdasarkan email, eager load Role
+	email := strings.TrimSpace(strings.ToLower(req.Email))
+
 	var user models.User
-	if err := config.DB.Preload("Role").Where("email = ? AND is_active = true", req.Email).First(&user).Error; err != nil {
+	if err := config.DB.Preload("Role").Where("LOWER(email) = ?", email).First(&user).Error; err != nil {
 		utils.ResponseUnauthorized(c, "Email atau password salah")
 		return
 	}
 
-	// Verifikasi password
+	if !user.IsActive {
+		utils.ResponseUnauthorized(c, "Akun Anda sedang dinonaktifkan. Hubungi admin.")
+		return
+	}
+
 	if !user.CheckPassword(req.Password) {
 		utils.ResponseUnauthorized(c, "Email atau password salah")
 		return
 	}
 
-	// Verifikasi status aktif
-	if !user.IsActive {
-        utils.ResponseUnauthorized(c, "Akun tidak aktif")
-        return
-    }
-
-	// Generate token
 	token, err := utils.GenerateToken(user.ID, user.RoleID, user.Nama, user.Email, user.Role.Nama)
 	if err != nil {
-		utils.ResponseInternalError(c, "Gagal membuat token")
+		utils.ResponseInternalError(c, "Gagal membuat access token")
 		return
 	}
 
-	// Update last login
+	refreshToken, err := utils.GenerateRefreshToken(user.ID)
+	if err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat refresh token")
+		return
+	}
+
 	now := time.Now()
+	user.LastLogin = &now
 	config.DB.Model(&user).Update("last_login", now)
 
-    c.JSON(200, gin.H{
-        "success": true,
-        "message": "Login berhasil",
-        "data": gin.H{
-            "token": token,
-            "user": gin.H{
-                "id":        user.ID,
-                "nama":      user.Nama,
-                "email":     user.Email,
-                "is_active": user.IsActive,
-                "role": gin.H{
-                    "id":        user.Role.ID,
-                    "nama_role": user.Role.Nama,  // ← sekarang object, bukan string
-                },
-            },
-        },
-    })
+	utils.ResponseOK(c, "Login berhasil", gin.H{
+		"token":         token,
+		"refresh_token": refreshToken,
+		"user":          formatAuthUser(c, user),
+	})
+}
+
+// RefreshToken godoc
+// @Summary Perbarui access token menggunakan refresh token
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Router /auth/refresh [post]
+func RefreshToken(c *gin.Context) {
+	var req struct {
+		RefreshToken string `json:"refresh_token" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		utils.ResponseBadRequest(c, "Refresh token wajib diisi", err.Error())
+		return
+	}
+
+	userID, err := utils.ValidateRefreshToken(req.RefreshToken)
+	if err != nil {
+		utils.ResponseUnauthorized(c, "Refresh token tidak valid atau sudah kadaluarsa")
+		return
+	}
+
+	var user models.User
+	if err := config.DB.Preload("Role").First(&user, userID).Error; err != nil || !user.IsActive {
+		utils.ResponseUnauthorized(c, "Akun tidak aktif atau tidak ditemukan")
+		return
+	}
+
+	token, err := utils.GenerateToken(user.ID, user.RoleID, user.Nama, user.Email, user.Role.Nama)
+	if err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat access token baru")
+		return
+	}
+
+	newRefreshToken, err := utils.GenerateRefreshToken(user.ID)
+	if err != nil {
+		utils.ResponseInternalError(c, "Gagal membuat refresh token baru")
+		return
+	}
+
+	utils.ResponseOK(c, "Token berhasil diperbarui", gin.H{
+		"token":         token,
+		"refresh_token": newRefreshToken,
+		"user":          formatAuthUser(c, user),
+	})
 }
 
 // Me godoc
@@ -105,7 +142,6 @@ func Login(c *gin.Context) {
 // @Tags Auth
 // @Security BearerAuth
 // @Produce json
-// @Success 200 {object} utils.APIResponse
 // @Router /auth/me [get]
 func Me(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
@@ -120,17 +156,7 @@ func Me(c *gin.Context) {
 		return
 	}
 
-	utils.ResponseOK(c, "Data pengguna", gin.H{
-		"id":         user.ID,
-		"nama":       user.Nama,
-		"email":      user.Email,
-		"role": gin.H{
-			"id":        user.Role.ID,
-			"nama_role": user.Role.Nama,
-		},
-		"is_active":  user.IsActive,
-		"last_login": user.LastLogin,
-	})
+	utils.ResponseOK(c, "Data pengguna", formatAuthUser(c, user))
 }
 
 // ChangePassword godoc
@@ -142,6 +168,10 @@ func Me(c *gin.Context) {
 // @Router /auth/change-password [put]
 func ChangePassword(c *gin.Context) {
 	claims := middlewares.GetCurrentUser(c)
+	if claims == nil {
+		utils.ResponseUnauthorized(c, "Tidak terautentikasi")
+		return
+	}
 
 	var req struct {
 		PasswordLama string `json:"password_lama" binding:"required"`

@@ -6,13 +6,10 @@ import LoadingSpinner from '../../components/Common/LoadingSpinner';
 
 const ROLE_LABEL = {
   admin: 'Admin Sekolah',
-  'kepala_sekolah': 'Kepala Sekolah',
   kepala_sekolah: 'Kepala Sekolah',
   guru: 'Guru',
-  'wali_kelas': 'Wali Kelas',
   wali_kelas: 'Wali Kelas',
   siswa: 'Siswa',
-  'orang_tua': 'Orang Tua',
   orang_tua: 'Orang Tua',
 };
 
@@ -23,6 +20,12 @@ export default function ProfilePage() {
 
   // Buka tab tertentu via location.state (misal dari Header dropdown "Ganti Password")
   const [activeTab, setActiveTab] = useState(location.state?.tab || 'profile');
+
+  useEffect(() => {
+    if (location.state?.tab) {
+      setActiveTab(location.state.tab);
+    }
+  }, [location.state?.tab]);
   const [loading, setLoading]     = useState(false);
   const [fetching, setFetching]   = useState(true);
   const [message, setMessage]     = useState({ type: '', text: '' });
@@ -51,6 +54,9 @@ export default function ProfilePage() {
         const data = res.data || res;
         setProfile(data);
         setProfileForm({ nama: data.nama || '', telepon: data.telepon || '' });
+        if (data.foto_profil !== undefined) {
+          updateUser({ foto_profil: data.foto_profil });
+        }
       } catch {
         showMessage('error', 'Gagal memuat data profil');
       } finally {
@@ -122,22 +128,11 @@ export default function ProfilePage() {
 
     setLoading(true);
     try {
-      const token = localStorage.getItem('token');
-      const res   = await fetch('/api/v1/auth/change-password', {
-        method:  'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization:  `Bearer ${token}`,
-        },
-        body: JSON.stringify({ password_lama, password_baru }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'Gagal mengubah password');
-
+      await profileService.changePassword({ password_lama, password_baru });
       setPasswordForm({ password_lama: '', password_baru: '', konfirmasi_password: '' });
       showMessage('success', 'Password berhasil diubah!');
     } catch (err) {
-      showMessage('error', err.message || 'Gagal mengubah password');
+      showMessage('error', err?.response?.data?.message || err.message || 'Gagal mengubah password');
     } finally {
       setLoading(false);
     }

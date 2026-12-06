@@ -4,12 +4,15 @@ import (
 	"strings"
 
 	"github.com/gin-gonic/gin"
+	"sim-sekolah/app/models"
+	"sim-sekolah/config"
 	"sim-sekolah/utils"
 )
 
 const UserClaimsKey = "userClaims"
 
 // AuthMiddleware memvalidasi JWT token dari header Authorization
+// serta memverifikasi status aktif & role terkini di database.
 func AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		authHeader := c.GetHeader("Authorization")
@@ -31,6 +34,20 @@ func AuthMiddleware() gin.HandlerFunc {
 			utils.ResponseUnauthorized(c, "Token tidak valid atau sudah kadaluarsa")
 			c.Abort()
 			return
+		}
+
+		// Verifikasi user masih aktif & sinkronkan role terkini dari DB
+		if config.DB != nil {
+			var user models.User
+			if err := config.DB.Preload("Role").First(&user, claims.UserID).Error; err != nil || !user.IsActive {
+				utils.ResponseUnauthorized(c, "Akun tidak aktif atau tidak ditemukan")
+				c.Abort()
+				return
+			}
+			claims.RoleID = user.RoleID
+			claims.Role = user.Role.Nama
+			claims.Nama = user.Nama
+			claims.Email = user.Email
 		}
 
 		// Simpan claims ke context agar bisa dipakai di handler

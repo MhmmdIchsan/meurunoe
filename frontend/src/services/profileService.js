@@ -40,6 +40,11 @@ export const profileService = {
     const res = await api.delete('/profile/foto');
     return res.data;
   },
+
+  changePassword: async (data) => {
+    const res = await api.put('/auth/change-password', data);
+    return res.data;
+  },
 };
 
 // ─── Notifications ────────────────────────────────────────────────────────

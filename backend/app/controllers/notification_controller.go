@@ -1,6 +1,7 @@
 package controllers
 
 import (
+	"log"
 	"strconv"
 
 	"sim-sekolah/app/middlewares"
@@ -170,8 +171,9 @@ func SendNotification(userID uint, notifType models.NotificationType, icon, titl
 		Message: message,
 		Link:    link,
 	}
-	// Fire and forget — tidak perlu block request utama
-	config.DB.Create(&notif)
+	if err := config.DB.Create(&notif).Error; err != nil {
+		log.Printf("⚠️  Gagal menyimpan notifikasi untuk user %d: %v", userID, err)
+	}
 }
 
 // SendNotificationToRole — kirim notifikasi ke semua user dengan role tertentu
